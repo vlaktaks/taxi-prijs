@@ -1,4 +1,10 @@
-import type { AppDraftSession, BookingDraft, GeoAddress, StopPoint } from '../types';
+import type {
+  AppDraftSession,
+  BookingDraft,
+  GeoAddress,
+  PaymentMethod,
+  StopPoint,
+} from '../types';
 import { todayAmsterdamIso } from './tariffs';
 
 export const DRAFT_STORAGE_KEY = 'taxi-prijs:draft:v1';
@@ -11,6 +17,8 @@ export function defaultBookingDraft(now: Date = new Date()): BookingDraft {
     open: false,
     firstName: '',
     lastName: '',
+    passengerCountInput: '',
+    paymentMethod: 'pin',
     outboundDate: today,
     outboundTime: '09:00',
     tripType: 'single',
@@ -51,6 +59,7 @@ export function hasSensitiveBookingData(session: AppDraftSession): boolean {
   return Boolean(
     b.firstName.trim() ||
       b.lastName.trim() ||
+      b.passengerCountInput.trim() ||
       (b.agreedPriceTouched && b.agreedPriceInput.trim()),
   );
 }
@@ -119,6 +128,15 @@ export function loadDraftSession(now: Date = new Date()): AppDraftSession {
         typeof rawBooking.firstName === 'string' ? rawBooking.firstName.slice(0, 100) : '',
       lastName:
         typeof rawBooking.lastName === 'string' ? rawBooking.lastName.slice(0, 100) : '',
+      passengerCountInput:
+        typeof rawBooking.passengerCountInput === 'string'
+          ? rawBooking.passengerCountInput.slice(0, 8)
+          : '',
+      paymentMethod: (
+        ['pin', 'cash', 'invoice', 'tikkie'] as const
+      ).includes(rawBooking.paymentMethod as PaymentMethod)
+        ? (rawBooking.paymentMethod as PaymentMethod)
+        : defB.paymentMethod,
       outboundDate:
         typeof rawBooking.outboundDate === 'string' &&
         /^\d{4}-\d{2}-\d{2}$/.test(rawBooking.outboundDate)

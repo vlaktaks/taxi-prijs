@@ -3,9 +3,12 @@
 //   origin are never deleted during activation.
 // - Build-time injected precache manifest (__PRECACHE_ASSETS__) ensures compiled JS,
 //   CSS, local fonts and icons are available offline right after installation.
+// - Does NOT call skipWaiting() automatically during background updates, preventing
+//   lazy-loaded chunk mismatches (e.g. RouteMap) mid-session. A waiting worker
+//   promotes cleanly on explicit SKIP_WAITING message (pull-to-refresh) or next launch.
 // - Never caches cross-origin API/tile traffic (PDOK, BRouter, OpenStreetMap tiles).
-// - Network-first for HTML navigations; cache-first for same-origin static assets
-//   without returning HTML for failed JS/CSS requests.
+// - Network-first (no-cache) for HTML navigations; cache-first for same-origin static
+//   assets without returning HTML for failed JS/CSS requests.
 const CACHE_PREFIX = 'taxi-prijs-shell-';
 const CACHE = 'taxi-prijs-shell-v1';
 
@@ -20,9 +23,25 @@ const PRECACHE_URLS = /* __PRECACHE_ASSETS__ */ [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE).then((cache) => cache.addAll(PRECACHE_URLS)),
+    (async () => {
+      const cache = await caches.open(CACHE);
+      await cache.addAll(PRECACHE_URLS);
+      // On fresh install (no active controller yet), activate immediately for instant offline readiness.
+      const existingKeys = await caches.keys();
+      const priorAppCaches = existingKeys.filter(
+        (k) => k.startsWith(CACHE_PREFIX) && k !== CACHE,
+      );
+      if (priorAppCaches.length === 0) {
+        await self.skipWaiting();
+      }
+    })(),
   );
-  self.skipWaiting();
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
@@ -50,15 +69,16 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       (async () => {
         try {
-          const response = await fetch(event.request);
+          const response = await fetch(new Request(event.request, { cache: 'no-cache' }));
           if (response.ok) {
             const cache = await caches.open(CACHE);
             await cache.put('./', response.clone());
           }
           return response;
         } catch {
-          const cached = await caches.match('./');
-          return cached || Response.error();
+          const appCache = await caches.open(CACHE);
+          const shell = (await appCache.match('./')) || (await caches.match('./'));
+          return shell || Response.error();
         }
       })(),
     );
@@ -67,13 +87,13 @@ self.addEventListener('fetch', (event) => {
 
   event.respondWith(
     (async () => {
-      const hit = await caches.match(event.request);
+      const appCache = await caches.open(CACHE);
+      const hit = (await appCache.match(event.request)) || (await caches.match(event.request));
       if (hit) return hit;
       try {
         const response = await fetch(event.request);
         if (response.ok) {
-          const cache = await caches.open(CACHE);
-          await cache.put(event.request, response.clone());
+          await appCache.put(event.request, response.clone());
         }
         return response;
       } catch {

@@ -1,9 +1,23 @@
 import { formatEuroCents, type VehicleCategory } from './tariffs';
-import type { AgreedPriceScope, GeoAddress, TripType } from '../types';
+import type {
+  AgreedPriceScope,
+  GeoAddress,
+  PaymentMethod,
+  TripType,
+} from '../types';
+
+export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
+  pin: 'Pin',
+  cash: 'Contant',
+  invoice: 'Op rekening',
+  tikkie: 'Tikkie',
+};
 
 export interface CalendarRidePayload {
   firstName: string;
   lastName: string;
+  passengerCount: number;
+  paymentMethod: PaymentMethod;
   pickup: GeoAddress;
   destination: GeoAddress;
   stops: GeoAddress[];
@@ -18,6 +32,14 @@ export interface CalendarRidePayload {
   tripType: TripType;
   leg: 'outbound' | 'return';
   routeSummary: string;
+}
+
+export function parsePassengerCount(raw: string): number | null {
+  const cleaned = raw.trim();
+  if (!/^\d+$/.test(cleaned)) return null;
+  const count = Number(cleaned);
+  if (!Number.isSafeInteger(count) || count < 1 || count > 99) return null;
+  return count;
 }
 
 export interface PreparedCalendarEvent {
@@ -193,8 +215,21 @@ export function buildCalendarEvent(payload: CalendarRidePayload): PreparedCalend
         : ' (prijs per enkele rit)'
       : '';
 
+  if (!Number.isSafeInteger(payload.passengerCount) || payload.passengerCount < 1) {
+    throw new Error('Vul een geldig aantal personen in (minimaal 1).');
+  }
+
+  const passengerLabel =
+    payload.passengerCount === 1
+      ? '1 persoon'
+      : `${payload.passengerCount} personen`;
+
+  const paymentLabel = PAYMENT_METHOD_LABELS[payload.paymentMethod] ?? 'Pin';
+
   const lines: string[] = [
     `Klant: ${fullName}`,
+    `Aantal personen: ${passengerLabel}`,
+    `Betaalt via: ${paymentLabel}`,
     `Type rit: ${tripLabel}`,
     `Voertuig: ${vehicleLabel}`,
     `Ophaaladres: ${sanitizeLine(payload.pickup.label)}`,

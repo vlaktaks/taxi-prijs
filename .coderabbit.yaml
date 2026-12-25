@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "nl"
+tone_instructions: "Wees feitelijk, beknopt en technisch scherp. Focus op regressies, security, privacy, iOS/PWA-compatibiliteit en onderhoudbaarheid."
+early_access: false
+enable_free_tier: true
+
+reviews:
+  profile: "assertive"
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  auto_review:
+    enabled: true
+    auto_incremental_review: true
+    drafts: false
+    base_branches:
+      - "^main$"
+  path_filters:
+    - "!dist/**"
+    - "!node_modules/**"
+    - "!src-tauri/target/**"
+    - "!src-tauri/gen/**"
+    - "!**/*.woff2"
+    - "!**/*.png"
+  path_instructions:
+    - path: "src/**/*.{ts,tsx,css}"
+      instructions: |
+        Controleer strikt op:
+        - iOS Safari en standalone PWA-compatibiliteit: alle bewerkbare invoervelden moeten >= 16px gerenderde font-size behouden om automatische iOS WebKit focuszoom en horizontale overflow te voorkomen. Verbied `100vw`, `user-scalable=no` en `maximum-scale=1`.
+        - Flexbox/Grid krimpveiligheid (`min-width: 0`, `max-width: 100%`, `overflow-wrap: anywhere` op lange adressen) en behoud van safe-area-insets.
+        - Touch- en pointerevent-afhandeling (zoals pull-to-refresh): controleer op eventlistener-cleanup, React StrictMode-veiligheid, geen conflicten met Leaflet-kaart, invoervelden of autocomplete-dropdowns, en uitschakeling binnen Tauri desktop.
+        - Race conditions, AbortController-afhandeling, toegankelijkheid (WCAG AA / ARIA combobox), en behoud van lokale conceptgegevens (`taxi-prijs:draft:v1`) inclusief het ingevoerde aantal personen en handmatig afgesproken bedrag.
+        - Geen onnodige dependencies en uitsluitend Nederlandse UI-teksten.
+    - path: "src/lib/{tariffs,calendar,waypoints,storage,providers/**}.ts"
+      instructions: |
+        Controleer op:
+        - Exacte Nederlandse Rijksoverheid maximumtarieven (2026 & 2027) en foutloze BigInt eurocent-afronding zonder floating-point drift.
+        - Afzonderlijke heen- en retourrouteberekening en verbod op verzonnen routealternatieven.
+        - Correcte tijdzoneconversie voor `Europe/Amsterdam` (CET/CEST inclusief niet-bestaande zomertijdovergangen), opname van het aantal personen in Google Agenda en RFC 5545 UTF-8 octet-veilige `.ics`-export.
+        - Privacy: stuur of log nooit klantnamen, aantallen personen, datums of afgesproken prijzen naar geocoding- (PDOK), routing- (BRouter) of kaarttegelservers (OSM). Respecteer de harde 7-dagen bewaartermijn van lokale concepten.
+    - path: "public/{sw.js,manifest.webmanifest}"
+      instructions: |
+        Controleer op:
+        - Veilige PWA app-shell caching met app-specifieke cache-prefix (`taxi-prijs-shell-`), geen oneindige reload-loops, geen vermenging van gehashte assets uit verschillende releases, en geen bulk-caching van externe kaarttegels.
+        - Geen tracking, analytics of onnodige netwerkrequests.
+    - path: "src-tauri/**"
+      instructions: |
+        Controleer op:
+        - Minimale Tauri 2 capabilities, restrictieve CSP, `freezePrototype: true`, `withGlobalTauri: false`, `local-only` navigatieguard en strikte URL-opener allowlist.
+        - Veilige `.ics`-bestandsexport (`create_new`, vaste bestandsnaam in Downloads, grootte- en formaatvalidatie), geen shell- of algemene filesystem-permissies, geen lokale HTTP-server in productie, en Wayland/Hyprland `io.github.vlaktaks.taxiprijs` compatibiliteit.
+    - path: "{.github/**,aur/**,vite.config.ts,package.json}"
+      instructions: |
+        Controleer op:
+        - Least-privilege GitHub Actions permissions, reproduceerbare builds, afwezigheid van secrets, en release-only GitHub Pages deployment (`release: published`).
+        - Synchronisatie van versienummers en echte SHA-256-checksums in `aur/PKGBUILD` en `aur/.SRCINFO` zonder `SKIP` of verzonnen hashes.
+  tools:
+    gitleaks:
+      enabled: true
+    clippy:
+      enabled: true
+    actionlint:
+      enabled: true
+    yamllint:
+      enabled: true
+    markdownlint:
+      enabled: true
+
+chat:
+  auto_reply: true

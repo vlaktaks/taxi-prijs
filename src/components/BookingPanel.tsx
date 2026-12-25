@@ -3,6 +3,7 @@ import type {
   BookingDraft,
   CalculatedRouteOption,
   GeoAddress,
+  PaymentMethod,
   RouteChoiceKind,
   RouteSet,
   StopPoint,
@@ -17,10 +18,12 @@ import {
   type VehicleCategory,
 } from '../lib/tariffs';
 import {
+  PAYMENT_METHOD_LABELS,
   buildCalendarEvent,
   buildIcsFile,
   formatDistanceNl,
   formatDurationNl,
+  parsePassengerCount,
 } from '../lib/calendar';
 import { openExternalUrl, saveIcsExport } from '../lib/external';
 import { MAX_INTERMEDIATE_STOPS } from '../lib/storage';
@@ -139,6 +142,11 @@ export default function BookingPanel({
     initialIndicativeAtOpenCents !== combinedIndicativeCents;
 
   const parsedAgreedCents = parseEuroInputToCents(booking.agreedPriceInput);
+  const parsedPassengerCount = parsePassengerCount(booking.passengerCountInput);
+  const passengerCategoryMismatch =
+    parsedPassengerCount !== null &&
+    ((category === 'car' && parsedPassengerCount > 4) ||
+      (category === 'van' && parsedPassengerCount > 8));
 
   const validateAndPrepareEvents = () => {
     setFormError(null);
@@ -154,6 +162,10 @@ export default function BookingPanel({
     }
     if (!booking.firstName.trim() || !booking.lastName.trim()) {
       setFormError('Vul zowel de voornaam als de achternaam van de klant in.');
+      return null;
+    }
+    if (parsedPassengerCount === null) {
+      setFormError('Vul een geldig aantal personen in (geheel getal, bijv. 2).');
       return null;
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(booking.outboundDate)) {
@@ -177,6 +189,8 @@ export default function BookingPanel({
       const outboundEvent = buildCalendarEvent({
         firstName: booking.firstName,
         lastName: booking.lastName,
+        passengerCount: parsedPassengerCount,
+        paymentMethod: booking.paymentMethod,
         pickup,
         destination,
         stops: activeOutboundStops,
@@ -213,6 +227,8 @@ export default function BookingPanel({
       const returnEvent = buildCalendarEvent({
         firstName: booking.firstName,
         lastName: booking.lastName,
+        passengerCount: parsedPassengerCount,
+        paymentMethod: booking.paymentMethod,
         pickup: booking.returnPickup,
         destination: booking.returnDestination,
         stops: activeReturnStops,
@@ -784,6 +800,67 @@ export default function BookingPanel({
       {/* 3. Agenda */}
       <div className="booking-block agenda-block">
         <h3 className="block-heading">Agenda</h3>
+
+        <div className="two-col-grid agenda-fields-grid">
+          <div className="form-field">
+            <label className="field-label" htmlFor="passenger-count-input">
+              Aantal personen dat meegaat
+            </label>
+            <input
+              id="passenger-count-input"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              className="text-input passenger-count-input"
+              value={booking.passengerCountInput}
+              onChange={(e) =>
+                onUpdateBooking({
+                  passengerCountInput: e.target.value.replace(/[^\d]/g, '').slice(0, 2),
+                })
+              }
+              placeholder={category === 'van' ? 'Bijv. 6' : 'Bijv. 2'}
+              autoComplete="off"
+            />
+          </div>
+
+          <div className="form-field">
+            <label className="field-label" htmlFor="payment-method-select">
+              Betaalt via
+            </label>
+            <div className="select-wrap">
+              <select
+                id="payment-method-select"
+                className="text-input select-input"
+                value={booking.paymentMethod}
+                onChange={(e) =>
+                  onUpdateBooking({
+                    paymentMethod: e.target.value as PaymentMethod,
+                  })
+                }
+              >
+                {(
+                  Object.entries(PAYMENT_METHOD_LABELS) as Array<[PaymentMethod, string]>
+                ).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <span className="select-chevron" aria-hidden="true">
+                ▾
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {passengerCategoryMismatch && (
+          <p className="passenger-mismatch-note" role="status">
+            Let op: {parsedPassengerCount} personen overschrijdt de geselecteerde
+            voertuigcategorie (
+            {category === 'car' ? '1–4 personen auto' : '5–8 personen taxibus'}).
+          </p>
+        )}
+
         <p className="agenda-disclaimer">
           Google Agenda opent een vooraf ingevuld afspraakconcept. De rit staat pas in je
           agenda nadat je in Google Agenda zelf op <strong>Opslaan</strong> klikt.

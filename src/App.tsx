@@ -45,6 +45,7 @@ import { routingProvider } from './lib/providers';
 import { openExternalUrl } from './lib/external';
 import AddressInput from './components/AddressInput';
 import BookingPanel from './components/BookingPanel';
+import PullToRefresh from './components/PullToRefresh';
 
 const RouteMap = lazy(() => import('./components/RouteMap'));
 
@@ -75,9 +76,15 @@ export default function App() {
   const calculatorTopRef = useRef<HTMLElement | null>(null);
   const bookingWrapRef = useRef<HTMLDivElement | null>(null);
 
+  const sessionRef = useRef(session);
   useEffect(() => {
+    sessionRef.current = session;
     saveDraftSession(session);
   }, [session]);
+
+  const flushDraftSession = useCallback(() => {
+    saveDraftSession(sessionRef.current);
+  }, []);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -397,6 +404,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <PullToRefresh onBeforeReload={flushDraftSession} />
       <header className="app-topbar" ref={calculatorTopRef}>
         <div className="brand-mark">
           <span className="brand-beacon" aria-hidden="true">

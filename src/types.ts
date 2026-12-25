@@ -44,11 +44,14 @@ export interface RouteSet {
 
 export type TripType = 'single' | 'return';
 export type AgreedPriceScope = 'total' | 'per_ride';
+export type PaymentMethod = 'pin' | 'cash' | 'invoice' | 'tikkie';
 
 export interface BookingDraft {
   open: boolean;
   firstName: string;
   lastName: string;
+  passengerCountInput: string;
+  paymentMethod: PaymentMethod;
   outboundDate: string; // YYYY-MM-DD
   outboundTime: string; // HH:MM
   tripType: TripType;
