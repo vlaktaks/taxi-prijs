@@ -164,7 +164,10 @@ export function loadIsolatedDraft(now: Date = new Date()): AppDraftSession {
     const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || parsed.version !== 1) return fallback;
+    if (!parsed || parsed.version !== 1) {
+      purgeSharedOriginDraft();
+      return fallback;
+    }
 
     const originMs = readCreatedAtMs(parsed.createdAt);
     if (originMs === null || originMs > now.getTime() || now.getTime() - originMs > DRAFT_MAX_AGE_MS) {

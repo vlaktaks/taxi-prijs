@@ -3,6 +3,7 @@ import {
   amsterdamWallTimeToUtcDate,
   buildCalendarEvent,
   buildIcsFile,
+  formatDurationNl,
   inspectAmsterdamWallTime,
   parsePassengerCount,
   type CalendarRidePayload,
@@ -31,6 +32,13 @@ const dest: GeoAddress = {
 };
 
 describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
+  it('shows ride time in minutes and seconds, not milliseconds', () => {
+    expect(formatDurationNl(14.5 * 60)).toBe('14 min 30 sec');
+    expect(formatDurationNl(15 * 60)).toBe('15 min');
+    expect(formatDurationNl(90.4)).toBe('1 min 30 sec');
+    expect(formatDurationNl(90.4)).not.toMatch(/,/);
+  });
+
   it('converts winter time (CET, UTC+1) and summer time (CEST, UTC+2) accurately', () => {
     // Winter: 15 Jan 2026 09:30 Amsterdam == 08:30 UTC
     const winter = amsterdamWallTimeToUtcDate('2026-01-15', '09:30');

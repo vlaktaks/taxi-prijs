@@ -229,25 +229,16 @@ function sanitizeLine(value: string): string {
   return value.replace(/[\r\n\t]+/g, ' ').trim();
 }
 
-function billedMillis(seconds: number): number {
-  return Math.round(seconds * 1000);
-}
-
-/** Duration actually fed into the cent calculation, not a rounded ETA. */
+/** Human duration. Sub-second remainder stays in the cent calculation, not in the label. */
 export function formatDurationNl(seconds: number): string {
-  const ms = Math.max(0, billedMillis(seconds));
-  const wholeSeconds = Math.floor(ms / 1000);
-  const millis = ms % 1000;
-  const hours = Math.floor(wholeSeconds / 3600);
-  const mins = Math.floor((wholeSeconds % 3600) / 60);
-  const secs = wholeSeconds % 60;
+  const totalSeconds = Math.max(0, Math.round(Math.max(0, seconds)));
+  const hours = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor((totalSeconds % 3600) / 60);
+  const secs = totalSeconds % 60;
   const parts: string[] = [];
   if (hours > 0) parts.push(`${hours} uur`);
   if (mins > 0) parts.push(`${mins} min`);
-  if (secs > 0 || millis > 0 || parts.length === 0) {
-    const secLabel = millis > 0 ? `${secs},${String(millis).padStart(3, '0').replace(/0+$/, '')} sec` : `${secs} sec`;
-    parts.push(secLabel);
-  }
+  if (secs > 0 || parts.length === 0) parts.push(`${secs} sec`);
   return parts.join(' ');
 }
 

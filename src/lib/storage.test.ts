@@ -104,6 +104,13 @@ describe('draft session storage & external URL allowlist', () => {
       }),
     );
     expect(loadIsolatedDraft(new Date('2026-12-25T12:00:00Z')).booking.firstName).toBe('');
+
+    localStorage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({ version: 2, createdAt: '2026-12-25T12:00:00.000Z', booking: { firstName: 'Oud' } }),
+    );
+    expect(loadIsolatedDraft(new Date('2026-12-25T12:00:00Z')).booking.firstName).toBe('');
+    expect(localStorage.getItem(DRAFT_STORAGE_KEY)).toBeNull();
   });
 
   it('does not persist ride data on the shared web origin and only removes this app key', () => {

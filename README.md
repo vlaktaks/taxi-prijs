@@ -14,7 +14,7 @@ Eén gedeelde React + TypeScript + Vite-codebase verschijnt in twee vormen:
   conceptgegevens op in een eigen WebKitGTK-datamap, zonder Python-server,
   localhost-poort of browserafhankelijkheid.
 
-Huidige release: **v0.1.1** (2026-12-25). De live GitHub Pages-site en het
+Huidige release: **v0.1.2** (2026-12-25). De live GitHub Pages-site en het
 AUR-pakket `taxi-prijs` leveren exact dezelfde vrijgegeven versie.
 
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -142,7 +142,7 @@ Controleer het versienummer via de CLI:
 
 ```bash
 src-tauri/target/release/taxi-prijs --version
-# taxi-prijs 0.1.1
+# taxi-prijs 0.1.2
 ```
 
 Desktop-eigenschappen:

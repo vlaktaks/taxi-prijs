@@ -5,6 +5,37 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] — 2026-12-25
+
+### Fixed
+
+- Calendar events use a random stable UUID per booking leg, so two rides with
+  the same start time no longer share an ICS UID. `SEQUENCE` increases only
+  when a later export of the same booking actually changes.
+- The website no longer stores ride or customer drafts in `localStorage` on
+  the shared GitHub Pages origin. An existing `taxi-prijs:draft:v1` key is
+  removed without touching other apps. The Tauri app still keeps an isolated
+  draft for 7 days and drops invalid, missing, future, or expired timestamps.
+- Statutory maximums are shown only for a published tariff year. Dates outside
+  2026–2027 no longer fall back to a neighbouring year.
+- Ambiguous Europe/Amsterdam autumn times require an explicit CEST or CET
+  choice. Nonexistent spring-forward times stay blocked.
+- A timed-out route alternative is not cached as a complete result.
+- Ride duration in the price breakdown is shown in minutes and seconds. The
+  cent calculation still uses the real route duration.
+
+### Changed
+
+- Pull-to-refresh no longer requires an exact scroll position of zero. A soft
+  refresh recalculates the current route in memory. A full reload asks first
+  when unsaved ride data is open.
+- Google Calendar privacy text states that opening the link already sends the
+  filled appointment to Google.
+- Dependabot ignores incompatible Vite and React-plugin major bumps until they
+  can be upgraded together. Security updates are not ignored.
+
+[0.1.2]: https://github.com/vlaktaks/taxi-prijs/compare/v0.1.1...v0.1.2
+
 ## [0.1.1] — 2026-12-25
 
 ### Added
