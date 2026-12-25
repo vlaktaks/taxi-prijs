@@ -1,0 +1,92 @@
+name: CI
+
+# CI validates every push/PR to main; GitHub Pages deploys exclusively from
+# published releases, so the live site always matches the latest released version.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run lint
+      - run: npm run test
+      - run: npm run build
+      - name: Scan source, desktop, packaging and bundle for hardcoded secrets or trackers
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+          forbidden = [
+              re.compile(r'google-analytics\.com|googletagmanager\.com|connect\.facebook\.net', re.I),
+              re.compile(r'fonts\.googleapis\.com|fonts\.gstatic\.com', re.I),
+              re.compile(r'BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY'),
+              re.compile(r'GOCSPX-[A-Za-z0-9_-]{20,}'),
+          ]
+          for root_name in ('src', 'public', 'dist', 'src-tauri/src', 'aur', '.github'):
+              for p in pathlib.Path(root_name).rglob('*'):
+                  if p.is_file() and p.suffix in {'.ts', '.tsx', '.js', '.css', '.html', '.json', '.webmanifest', '.rs', '.yml', ''} or p.name == 'PKGBUILD':
+                      if not p.is_file():
+                          continue
+                      txt = p.read_text(encoding='utf-8', errors='ignore')
+                      for rx in forbidden:
+                          if rx.search(txt):
+                              print(f'Forbidden pattern {rx.pattern} found in {p}', file=sys.stderr)
+                              sys.exit(1)
+          print('Bundle & source security scan passed.')
+          PY
+      - if: github.event_name == 'release'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install Tauri Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libdbus-1-dev librsvg2-dev pkg-config
+      - run: npm ci
+      - name: Rust checks
+        working-directory: src-tauri
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+      - name: Build desktop binary
+        run: npm run tauri build -- --no-bundle
+      - name: Verify CLI version
+        run: src-tauri/target/release/taxi-prijs --version
+
+  deploy:
+    if: github.event_name == 'release'
+    needs: [build, desktop]
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

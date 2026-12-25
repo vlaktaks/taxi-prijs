@@ -1,0 +1,18 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Minimal capabilities for opening pre-filled Google Calendar templates, official attribution/tariff sources, and the project repository in the external browser.",
+  "windows": ["main"],
+  "permissions": [
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "https://github.com/vlaktaks/taxi-prijs" },
+        { "url": "https://calendar.google.com/calendar/render?*" },
+        { "url": "https://www.openstreetmap.org/copyright" },
+        { "url": "https://www.openstreetmap.org/fixthemap" },
+        { "url": "https://www.rijksoverheid.nl/documenten/vraag-en-antwoord/taxi/wat-zijn-de-kosten-voor-een-taxi" }
+      ]
+    }
+  ]
+}
