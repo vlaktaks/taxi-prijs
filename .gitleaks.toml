@@ -1,0 +1,6 @@
+[allowlist]
+description = "Exclude untracked build output directories"
+paths = [
+  '''^node_modules/''',
+  '''^src-tauri/target/''',
+]
