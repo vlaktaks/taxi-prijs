@@ -24,6 +24,6 @@ pkgbase = taxi-prijs
 	depends = pango
 	depends = webkit2gtk-4.1
 	source = taxi-prijs-0.1.0.tar.gz::https://github.com/vlaktaks/taxi-prijs/archive/refs/tags/v0.1.0.tar.gz
-	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
+	sha256sums = 97bdb4f1335d5e4e834fcd67ee6e2bdd5cd1c086e549c82c563fcbc13fe60ece
 
 pkgname = taxi-prijs
