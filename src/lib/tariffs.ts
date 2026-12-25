@@ -26,6 +26,10 @@ export interface FareBreakdown {
   category: VehicleCategory;
   distanceKm: number;
   durationMinutes: number;
+  /** Millimetre-rounded distance actually used in the cent calculation. */
+  billedDistanceMeters: number;
+  /** Millisecond-rounded duration actually used in the cent calculation. */
+  billedDurationSeconds: number;
   startCents: number;
   distanceCents: number;
   timeCents: number;
@@ -80,29 +84,42 @@ export const OFFICIAL_TARIFF_SCHEDULES: readonly TariffSchedule[] = [
 ];
 
 /**
- * Selects the tariff schedule matching an ISO date (YYYY-MM-DD).
- * Defaults to today's date in Europe/Amsterdam. If the date falls before the
- * earliest schedule or after the latest published schedule, falls back to the
- * nearest known official boundary without silent scraping.
+ * Selects the published tariff that is actually in force on the ride date.
+ * Returns null outside a published validity window. Never substitutes a
+ * neighbouring year and presents it as the statutory maximum.
  */
 export function selectTariffSchedule(
   rideDateIso?: string,
   schedules: readonly TariffSchedule[] = OFFICIAL_TARIFF_SCHEDULES,
-): TariffSchedule {
-  if (schedules.length === 0) {
-    throw new Error('Geen tariefschema geconfigureerd.');
-  }
+): TariffSchedule | null {
+  if (schedules.length === 0) return null;
   const target =
     rideDateIso && /^\d{4}-\d{2}-\d{2}$/.test(rideDateIso)
       ? rideDateIso
       : todayAmsterdamIso();
+  return schedules.find((s) => target >= s.validFrom && target <= s.validUntil) ?? null;
+}
 
-  const exact = schedules.find((s) => target >= s.validFrom && target <= s.validUntil);
-  if (exact) return exact;
+/** Official vehicle class capacity. A taxibus may carry fewer than five people; the van tariff still applies to that vehicle. */
+export const VEHICLE_PASSENGER_LIMITS: Record<VehicleCategory, { min: number; max: number }> = {
+  car: { min: 1, max: 4 },
+  van: { min: 1, max: 8 },
+};
 
-  const sorted = [...schedules].sort((a, b) => a.validFrom.localeCompare(b.validFrom));
-  if (target < sorted[0].validFrom) return sorted[0];
-  return sorted[sorted.length - 1];
+export function passengerVehicleIssue(
+  category: VehicleCategory,
+  passengerCount: number,
+): string | null {
+  if (!Number.isSafeInteger(passengerCount) || passengerCount < 1) {
+    return 'Vul een geldig aantal personen in (minimaal 1).';
+  }
+  const limit = VEHICLE_PASSENGER_LIMITS[category];
+  if (passengerCount > limit.max) {
+    return category === 'car'
+      ? `${passengerCount} personen past niet in een personenauto (maximaal 4). Kies een taxibus of verlaag het aantal.`
+      : `${passengerCount} personen past niet in een taxibus (maximaal 8).`;
+  }
+  return null;
 }
 
 export function todayAmsterdamIso(now: Date = new Date()): string {
@@ -149,6 +166,8 @@ export function calculateFare(params: {
   // durationSeconds rounded to nearest millisecond (1 min = 60_000 ms)
   const mm = BigInt(Math.round(distanceMeters * 1000));
   const ms = BigInt(Math.round(durationSeconds * 1000));
+  const billedDistanceMeters = Number(mm) / 1000;
+  const billedDurationSeconds = Number(ms) / 1000;
 
   const startCents = activeRates.startCents;
   const distanceCents = Number(
@@ -163,8 +182,10 @@ export function calculateFare(params: {
     scheduleId: schedule.id,
     validFrom: schedule.validFrom,
     category,
-    distanceKm: Math.round(distanceMeters / 100) / 10,
-    durationMinutes: Math.max(1, Math.round(durationSeconds / 60)),
+    distanceKm: billedDistanceMeters / 1000,
+    durationMinutes: billedDurationSeconds / 60,
+    billedDistanceMeters,
+    billedDurationSeconds,
     startCents,
     distanceCents,
     timeCents,

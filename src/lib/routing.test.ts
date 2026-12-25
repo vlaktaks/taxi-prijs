@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BRouterRoutingProvider,
   classifyRouteCandidates,
   parseBRouterGeoJson,
   type RawCandidateRoute,
@@ -107,5 +108,49 @@ describe('routing & geocoding adapters', () => {
     expect(parsed?.distanceMeters).toBe(22282);
     expect(parsed?.durationSeconds).toBe(1762);
     expect(parsed?.geometry).toHaveLength(2);
+  });
+
+  it('does not cache a timed-out alternative as a complete route set', async () => {
+    const provider = new BRouterRoutingProvider('https://brouter.test/brouter', 30);
+    let delayAlternative = true;
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) => {
+      const u = String(url);
+      if (u.includes('alternativeidx=1') && delayAlternative) {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 80);
+          init?.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        });
+      }
+      const seconds = u.includes('car-eco') ? '800' : u.includes('alternativeidx=1') ? '950' : '600';
+      return {
+        ok: true,
+        json: async () => ({
+          features: [
+            {
+              properties: { 'track-length': '10000', 'total-time': seconds },
+              geometry: { coordinates: [[4.9, 52.37], [4.91, 52.38]] },
+            },
+          ],
+        }),
+      };
+    }) as typeof fetch;
+    const waypoints = [
+      { id: 'a', label: 'A', lat: 52.37, lon: 4.9 },
+      { id: 'b', label: 'B', lat: 52.38, lon: 4.91 },
+    ];
+    try {
+      const first = await provider.calculateRoutes(waypoints);
+      expect(first.alternativesIncomplete).toBe(true);
+      expect(first.options.length).toBeGreaterThan(0);
+      delayAlternative = false;
+      const second = await provider.calculateRoutes(waypoints, undefined, { fresh: true });
+      expect(second.alternativesIncomplete).toBe(false);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });

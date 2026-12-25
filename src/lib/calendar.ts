@@ -1,6 +1,7 @@
 import { formatEuroCents, type VehicleCategory } from './tariffs';
 import type {
   AgreedPriceScope,
+  AmsterdamDstChoice,
   GeoAddress,
   PaymentMethod,
   TripType,
@@ -26,7 +27,7 @@ export interface CalendarRidePayload {
   timeHm: string; // HH:MM in Europe/Amsterdam
   durationSeconds: number;
   distanceMeters: number;
-  indicativeCents: number;
+  indicativeCents: number | null;
   agreedCents: number;
   agreedPriceScope: AgreedPriceScope;
   tripType: TripType;
@@ -43,6 +44,8 @@ export function parsePassengerCount(raw: string): number | null {
 }
 
 export interface PreparedCalendarEvent {
+  uid: string;
+  sequence: number;
   title: string;
   location: string;
   details: string;
@@ -51,72 +54,137 @@ export interface PreparedCalendarEvent {
   googleCalendarUrl: string;
 }
 
+export interface CalendarIdentity {
+  eventId: string;
+  sequence: number;
+  dstChoice?: AmsterdamDstChoice | '';
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function createEventId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  throw new Error('crypto.randomUUID is niet beschikbaar.');
+}
+
+export function isEventId(value: string): boolean {
+  return UUID_RE.test(value);
+}
+
 const GOOGLE_CALENDAR_BASE = 'https://calendar.google.com/calendar/render';
 
 /**
  * Converts a local wall-clock date/time in `Europe/Amsterdam` to an exact UTC
  * Epoch timestamp, correctly handling CET (+01:00) and CEST (+02:00) DST transitions.
  */
-export function amsterdamWallTimeToUtcDate(dateIso: string, timeHm: string): Date {
+export type AmsterdamWallInspection =
+  | { kind: 'invalid'; message: string }
+  | { kind: 'missing'; message: string }
+  | { kind: 'unique'; date: Date }
+  | {
+      kind: 'ambiguous';
+      cest: Date;
+      cet: Date;
+      cestLabel: string;
+      cetLabel: string;
+    };
+
+function parseWallParts(dateIso: string, timeHm: string): {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+} | null {
   const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateIso);
   const timeMatch = /^(\d{2}):(\d{2})$/.exec(timeHm);
-  if (!dateMatch || !timeMatch) {
-    throw new Error('Ongeldige datum of tijd voor agenda-afspraak.');
-  }
-
+  if (!dateMatch || !timeMatch) return null;
   const year = Number(dateMatch[1]);
   const month = Number(dateMatch[2]);
   const day = Number(dateMatch[3]);
   const hour = Number(timeMatch[1]);
   const minute = Number(timeMatch[2]);
-
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) {
-    throw new Error('Datum of tijd valt buiten bereik.');
-  }
-
-  // Validate calendar day (e.g., reject 2026-02-30)
-  const probeUtc = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));
+  if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null;
+  const probeUtc = new Date(Date.UTC(year, month - 1, day));
   if (
     probeUtc.getUTCFullYear() !== year ||
     probeUtc.getUTCMonth() !== month - 1 ||
     probeUtc.getUTCDate() !== day
   ) {
-    throw new Error('Ongeldige kalenderdatum.');
+    return null;
   }
+  return { year, month, day, hour, minute };
+}
 
-  // Iteratively align UTC timestamp so its representation in Europe/Amsterdam matches wall time
-  let guessMs = Date.UTC(year, month - 1, day, hour, minute, 0);
-  for (let i = 0; i < 4; i += 1) {
-    const parts = getAmsterdamParts(new Date(guessMs));
-    const representedAsUtcMs = Date.UTC(
-      parts.year,
-      parts.month - 1,
-      parts.day,
-      parts.hour,
-      parts.minute,
-      0,
-    );
-    const targetAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, 0);
-    const diff = targetAsUtcMs - representedAsUtcMs;
-    if (diff === 0) break;
-    guessMs += diff;
+function matchesWall(
+  date: Date,
+  wall: { year: number; month: number; day: number; hour: number; minute: number },
+): boolean {
+  const parts = getAmsterdamParts(date);
+  return (
+    parts.year === wall.year &&
+    parts.month === wall.month &&
+    parts.day === wall.day &&
+    parts.hour === wall.hour &&
+    parts.minute === wall.minute
+  );
+}
+
+/** Offset hours east of UTC that Europe/Amsterdam actually uses. */
+function instantAtOffset(
+  wall: { year: number; month: number; day: number; hour: number; minute: number },
+  offsetHours: 1 | 2,
+): Date {
+  return new Date(Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour - offsetHours, wall.minute, 0));
+}
+
+export function inspectAmsterdamWallTime(dateIso: string, timeHm: string): AmsterdamWallInspection {
+  const wall = parseWallParts(dateIso, timeHm);
+  if (!wall) {
+    return { kind: 'invalid', message: 'Ongeldige datum of tijd voor agenda-afspraak.' };
   }
-
-  // Final round-trip verification: catches nonexistent spring-forward DST wall times (e.g. 02:30 CEST jump)
-  const finalParts = getAmsterdamParts(new Date(guessMs));
-  if (
-    finalParts.year !== year ||
-    finalParts.month !== month ||
-    finalParts.day !== day ||
-    finalParts.hour !== hour ||
-    finalParts.minute !== minute
-  ) {
-    throw new Error(
+  const cest = instantAtOffset(wall, 2);
+  const cet = instantAtOffset(wall, 1);
+  const cestOk = matchesWall(cest, wall);
+  const cetOk = matchesWall(cet, wall);
+  const label = `${timeHm}`;
+  if (cestOk && cetOk) {
+    return {
+      kind: 'ambiguous',
+      cest,
+      cet,
+      cestLabel: `${label} — zomertijd (CEST, UTC+2)`,
+      cetLabel: `${label} — wintertijd (CET, UTC+1)`,
+    };
+  }
+  if (cestOk) return { kind: 'unique', date: cest };
+  if (cetOk) return { kind: 'unique', date: cet };
+  return {
+    kind: 'missing',
+    message:
       'Dit tijdstip bestaat niet in tijdzone Europe/Amsterdam vanwege de overgang naar zomertijd.',
+  };
+}
+
+export function amsterdamWallTimeToUtcDate(
+  dateIso: string,
+  timeHm: string,
+  choice?: AmsterdamDstChoice | '',
+): Date {
+  const inspected = inspectAmsterdamWallTime(dateIso, timeHm);
+  if (inspected.kind === 'invalid' || inspected.kind === 'missing') {
+    throw new Error(inspected.message);
+  }
+  if (inspected.kind === 'unique') return inspected.date;
+  if (choice !== 'cest' && choice !== 'cet') {
+    throw new Error(
+      'Dit tijdstip bestaat tweemaal door de overgang naar wintertijd. Kies zomertijd of wintertijd.',
     );
   }
-
-  return new Date(guessMs);
+  return choice === 'cest' ? inspected.cest : inspected.cet;
 }
 
 function getAmsterdamParts(date: Date): {
@@ -161,21 +229,64 @@ function sanitizeLine(value: string): string {
   return value.replace(/[\r\n\t]+/g, ' ').trim();
 }
 
+function billedMillis(seconds: number): number {
+  return Math.round(seconds * 1000);
+}
+
+/** Duration actually fed into the cent calculation, not a rounded ETA. */
 export function formatDurationNl(seconds: number): string {
-  const totalMinutes = Math.max(1, Math.round(seconds / 60));
-  const hours = Math.floor(totalMinutes / 60);
-  const mins = totalMinutes % 60;
-  if (hours === 0) return `${totalMinutes} min`;
-  if (mins === 0) return `${hours} uur`;
-  return `${hours} uur ${mins} min`;
+  const ms = Math.max(0, billedMillis(seconds));
+  const wholeSeconds = Math.floor(ms / 1000);
+  const millis = ms % 1000;
+  const hours = Math.floor(wholeSeconds / 3600);
+  const mins = Math.floor((wholeSeconds % 3600) / 60);
+  const secs = wholeSeconds % 60;
+  const parts: string[] = [];
+  if (hours > 0) parts.push(`${hours} uur`);
+  if (mins > 0) parts.push(`${mins} min`);
+  if (secs > 0 || millis > 0 || parts.length === 0) {
+    const secLabel = millis > 0 ? `${secs},${String(millis).padStart(3, '0').replace(/0+$/, '')} sec` : `${secs} sec`;
+    parts.push(secLabel);
+  }
+  return parts.join(' ');
 }
 
 export function formatDistanceNl(meters: number): string {
-  const km = Math.round(meters / 100) / 10;
-  return `${km.toFixed(1).replace('.', ',')} km`;
+  const mm = Math.max(0, Math.round(meters * 1000));
+  const km = mm / 1_000_000;
+  const text = km.toFixed(3).replace(/\.?0+$/, '');
+  return `${text.replace('.', ',')} km`;
 }
 
-export function buildCalendarEvent(payload: CalendarRidePayload): PreparedCalendarEvent {
+export function calendarEventFingerprint(event: PreparedCalendarEvent): string {
+  return [event.title, event.location, event.details, event.startUtcCompact, event.endUtcCompact].join('\u0001');
+}
+
+export function nextExportSequence(previousFingerprint: string, nextFingerprint: string, sequence: number): number {
+  const safe = Number.isSafeInteger(sequence) && sequence >= 0 ? sequence : 0;
+  if (!previousFingerprint || previousFingerprint === nextFingerprint) return safe;
+  return safe + 1;
+}
+
+export function finalizeCalendarEvent(
+  payload: CalendarRidePayload,
+  identity: CalendarIdentity,
+  previousFingerprint: string,
+): { event: PreparedCalendarEvent; fingerprint: string; sequence: number } {
+  const draft = buildCalendarEvent(payload, identity);
+  const fingerprint = calendarEventFingerprint(draft);
+  const sequence = nextExportSequence(previousFingerprint, fingerprint, identity.sequence);
+  const event =
+    sequence === draft.sequence
+      ? draft
+      : buildCalendarEvent(payload, { ...identity, sequence });
+  return { event, fingerprint, sequence };
+}
+
+export function buildCalendarEvent(
+  payload: CalendarRidePayload,
+  identity: CalendarIdentity,
+): PreparedCalendarEvent {
   const first = sanitizeLine(payload.firstName);
   const last = sanitizeLine(payload.lastName);
   if (!first || !last) {
@@ -191,7 +302,10 @@ export function buildCalendarEvent(payload: CalendarRidePayload): PreparedCalend
       : '';
   const title = `Taxirit — ${fullName}${suffix}`;
 
-  const startUtc = amsterdamWallTimeToUtcDate(payload.dateIso, payload.timeHm);
+  if (!isEventId(identity.eventId)) {
+    throw new Error('Agenda-afspraak mist een geldige identiteit.');
+  }
+  const startUtc = amsterdamWallTimeToUtcDate(payload.dateIso, payload.timeHm, identity.dstChoice);
   const durationMs = Math.max(60_000, Math.round(payload.durationSeconds) * 1000);
   const endUtc = new Date(startUtc.getTime() + durationMs);
 
@@ -243,7 +357,11 @@ export function buildCalendarEvent(payload: CalendarRidePayload): PreparedCalend
 
   lines.push(`Bestemming: ${sanitizeLine(payload.destination.label)}`);
   lines.push(`Afgesproken ritprijs: ${formatEuroCents(payload.agreedCents)}${agreedScopeNote}`);
-  lines.push(`Wettelijke maximum-indicatie (deze rit): ${formatEuroCents(payload.indicativeCents)}`);
+  if (payload.indicativeCents !== null) {
+    lines.push(`Wettelijke maximum-indicatie (deze rit): ${formatEuroCents(payload.indicativeCents)}`);
+  } else {
+    lines.push('Wettelijke maximum-indicatie: geen gepubliceerd maximumtarief voor deze datum.');
+  }
   lines.push(`Afstand: ${formatDistanceNl(payload.distanceMeters)}`);
   lines.push(`Verwachte rijtijd: ${formatDurationNl(payload.durationSeconds)}`);
   if (payload.routeSummary) {
@@ -262,7 +380,10 @@ export function buildCalendarEvent(payload: CalendarRidePayload): PreparedCalend
     details,
   });
 
+  const sequence = Number.isSafeInteger(identity.sequence) && identity.sequence >= 0 ? identity.sequence : 0;
   return {
+    uid: `taxiprijs-${identity.eventId.toLowerCase()}@taxiprijs.local`,
+    sequence,
     title,
     location,
     details,
@@ -324,12 +445,12 @@ export function buildIcsFile(
     'METHOD:PUBLISH',
   ];
 
-  events.forEach((ev, index) => {
-    const uid = `taxiprijs-${ev.startUtcCompact}-${index + 1}@taxiprijs.local`;
+  events.forEach((ev) => {
     lines.push(
       'BEGIN:VEVENT',
-      foldIcsLine(`UID:${uid}`),
+      foldIcsLine(`UID:${ev.uid}`),
       `DTSTAMP:${dtStamp}`,
+      `SEQUENCE:${ev.sequence}`,
       `DTSTART:${ev.startUtcCompact}`,
       `DTEND:${ev.endUtcCompact}`,
       foldIcsLine(`SUMMARY:${escapeIcsText(ev.title)}`),

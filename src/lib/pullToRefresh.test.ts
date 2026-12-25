@@ -3,8 +3,11 @@ import {
   PULL_ACTIVATE_THRESHOLD_PX,
   PULL_MAX_OFFSET_PX,
   computeDampedPullOffset,
+  createPullGestureState,
   isConflictingPullTarget,
   isEligibleForCustomPullToRefresh,
+  isScrollAtTop,
+  reducePullGesture,
   shouldTriggerPullRefresh,
 } from './pullToRefresh';
 
@@ -139,5 +142,100 @@ describe('pull-to-refresh state & gesture guards', () => {
         insideInteractive: false,
       }),
     ).toBe(false);
+  });
+});
+
+describe('pull-to-refresh gesture state machine', () => {
+  const start = {
+    type: 'start' as const,
+    x: 100,
+    y: 40,
+    scrollTop: 0,
+    pointerCount: 1,
+    conflicting: false,
+    zoomed: false,
+  };
+
+  function pull(times: number, from = createPullGestureState(), y0 = 40, scrollTop = 0) {
+    let state = reducePullGesture(from, { ...start, y: y0, scrollTop });
+    for (let i = 0; i < times; i += 1) {
+      state = reducePullGesture(state, {
+        type: 'move',
+        x: 100,
+        y: y0 + 220,
+        scrollTop,
+        pointerCount: 1,
+      });
+    }
+    return state;
+  }
+
+  it('arms a downward pull from the top, including fractional and negative scroll', () => {
+    expect(isScrollAtTop(0)).toBe(true);
+    expect(isScrollAtTop(0.4)).toBe(true);
+    expect(isScrollAtTop(-12)).toBe(true);
+    expect(isScrollAtTop(8)).toBe(false);
+    for (const scrollTop of [0, 0.4, -12]) {
+      const armed = pull(4, createPullGestureState(), 40, scrollTop);
+      expect(armed.phase).toBe('armed');
+      const done = reducePullGesture(armed, { type: 'end', scrollTop });
+      expect(done.phase).toBe('refreshing');
+    }
+  });
+
+  it('does not refresh a short pull, a diagonal swipe, or a cancelled gesture', () => {
+    const short = reducePullGesture(reducePullGesture(createPullGestureState(), start), {
+      type: 'move',
+      x: 100,
+      y: 55,
+      scrollTop: 0,
+      pointerCount: 1,
+    });
+    expect(reducePullGesture(short, { type: 'end', scrollTop: 0 }).phase).not.toBe('refreshing');
+
+    const diagonal = reducePullGesture(reducePullGesture(createPullGestureState(), start), {
+      type: 'move',
+      x: 180,
+      y: 50,
+      scrollTop: 0,
+      pointerCount: 1,
+    });
+    expect(diagonal.phase).toBe('idle');
+    expect(reducePullGesture(pull(2), { type: 'cancel' }).phase).toBe('idle');
+  });
+
+  it('can start below the top and arm only after the page reaches the top', () => {
+    let state = reducePullGesture(createPullGestureState(), { ...start, scrollTop: 240, y: 400 });
+    state = reducePullGesture(state, {
+      type: 'move',
+      x: 100,
+      y: 200,
+      scrollTop: 40,
+      pointerCount: 1,
+    });
+    expect(state.phase).toBe('tracking');
+    state = reducePullGesture(state, {
+      type: 'move',
+      x: 100,
+      y: 200,
+      scrollTop: 0,
+      pointerCount: 1,
+    });
+    state = reducePullGesture(state, {
+      type: 'move',
+      x: 100,
+      y: 480,
+      scrollTop: 0,
+      pointerCount: 1,
+    });
+    expect(state.phase).toBe('armed');
+  });
+
+  it('ignores a second pull while refreshing and allows another after reset', () => {
+    const refreshing = reducePullGesture(pull(4), { type: 'end', scrollTop: 0 });
+    const ignored = reducePullGesture(refreshing, start);
+    expect(ignored.phase).toBe('refreshing');
+    const reset = reducePullGesture(refreshing, { type: 'reset' });
+    expect(reducePullGesture(pull(4, reset), { type: 'end', scrollTop: 0 }).phase).toBe('refreshing');
   });
 });

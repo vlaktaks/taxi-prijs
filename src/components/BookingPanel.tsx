@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type {
+  AmsterdamDstChoice,
   BookingDraft,
   CalculatedRouteOption,
   GeoAddress,
@@ -13,16 +14,18 @@ import {
   centsToEuroInput,
   formatEuroCents,
   parseEuroInputToCents,
+  passengerVehicleIssue,
   selectTariffSchedule,
   type FareBreakdown,
   type VehicleCategory,
 } from '../lib/tariffs';
 import {
   PAYMENT_METHOD_LABELS,
-  buildCalendarEvent,
   buildIcsFile,
+  finalizeCalendarEvent,
   formatDistanceNl,
   formatDurationNl,
+  inspectAmsterdamWallTime,
   parsePassengerCount,
 } from '../lib/calendar';
 import { openExternalUrl, saveIcsExport } from '../lib/external';
@@ -92,14 +95,19 @@ export default function BookingPanel({
       : null;
 
   const returnSchedule = selectTariffSchedule(booking.returnDate);
-  const returnFare: FareBreakdown | null = returnSelectedOption
-    ? calculateFare({
-        distanceMeters: returnSelectedOption.distanceMeters,
-        durationSeconds: returnSelectedOption.durationSeconds,
-        category,
-        schedule: returnSchedule,
-      })
-    : null;
+  const returnPassengerIssue =
+    parsePassengerCount(booking.passengerCountInput) === null
+      ? null
+      : passengerVehicleIssue(category, parsePassengerCount(booking.passengerCountInput)!);
+  const returnFare: FareBreakdown | null =
+    returnSelectedOption && returnSchedule && !returnPassengerIssue
+      ? calculateFare({
+          distanceMeters: returnSelectedOption.distanceMeters,
+          durationSeconds: returnSelectedOption.durationSeconds,
+          category,
+          schedule: returnSchedule,
+        })
+      : null;
 
   const validOutboundFare = !outboundStale ? outboundFare : null;
   const validOutboundRoute = !outboundStale ? outboundRoute : null;
@@ -156,8 +164,12 @@ export default function BookingPanel({
       setFormError('Kies eerst een geldig ophaal- en bestemmingsadres.');
       return null;
     }
-    if (outboundStale || !validOutboundRoute || !validOutboundFare) {
+    if (outboundStale || !validOutboundRoute) {
       setFormError('Bereken eerst de actuele heenroute via "Herbereken heenrit".');
+      return null;
+    }
+    if (passengerCategoryMismatch) {
+      setFormError(passengerVehicleIssue(category, parsedPassengerCount ?? 0) ?? 'Voertuig en aantal personen passen niet bij elkaar.');
       return null;
     }
     if (!booking.firstName.trim() || !booking.lastName.trim()) {
@@ -186,7 +198,7 @@ export default function BookingPanel({
       .filter((a): a is GeoAddress => a !== null);
 
     try {
-      const outboundEvent = buildCalendarEvent({
+      const outboundPrepared = finalizeCalendarEvent({
         firstName: booking.firstName,
         lastName: booking.lastName,
         passengerCount: parsedPassengerCount,
@@ -199,12 +211,21 @@ export default function BookingPanel({
         timeHm: booking.outboundTime,
         durationSeconds: validOutboundRoute.durationSeconds,
         distanceMeters: validOutboundRoute.distanceMeters,
-        indicativeCents: validOutboundFare.totalCents,
+        indicativeCents: validOutboundFare?.totalCents ?? null,
         agreedCents: parsedAgreedCents,
         agreedPriceScope: booking.agreedPriceScope,
         tripType: booking.tripType,
         leg: 'outbound',
         routeSummary: `${validOutboundRoute.label} (${validOutboundRoute.summary})`,
+      }, {
+        eventId: booking.outboundEventId,
+        sequence: booking.outboundSequence,
+        dstChoice: booking.outboundDstChoice,
+      }, booking.outboundExportFingerprint);
+      const outboundEvent = outboundPrepared.event;
+      onUpdateBooking({
+        outboundSequence: outboundPrepared.sequence,
+        outboundExportFingerprint: outboundPrepared.fingerprint,
       });
 
       if (booking.tripType === 'single') {
@@ -215,7 +236,7 @@ export default function BookingPanel({
         setFormError('Kies een geldig ophaal- en bestemmingsadres voor de retourrit.');
         return null;
       }
-      if (!returnSelectedOption || !returnFare || returnRouteStale) {
+      if (!returnSelectedOption || returnRouteStale) {
         setFormError('Bereken eerst de retourroute voordat je de afspraak opent.');
         return null;
       }
@@ -224,7 +245,7 @@ export default function BookingPanel({
         .map((s) => s.address)
         .filter((a): a is GeoAddress => a !== null);
 
-      const returnEvent = buildCalendarEvent({
+      const returnPrepared = finalizeCalendarEvent({
         firstName: booking.firstName,
         lastName: booking.lastName,
         passengerCount: parsedPassengerCount,
@@ -237,12 +258,21 @@ export default function BookingPanel({
         timeHm: booking.returnTime,
         durationSeconds: returnSelectedOption.durationSeconds,
         distanceMeters: returnSelectedOption.distanceMeters,
-        indicativeCents: returnFare.totalCents,
+        indicativeCents: returnFare?.totalCents ?? null,
         agreedCents: parsedAgreedCents,
         agreedPriceScope: booking.agreedPriceScope,
         tripType: 'return',
         leg: 'return',
         routeSummary: `${returnSelectedOption.label} (${returnSelectedOption.summary})`,
+      }, {
+        eventId: booking.returnEventId,
+        sequence: booking.returnSequence,
+        dstChoice: booking.returnDstChoice,
+      }, booking.returnExportFingerprint);
+      const returnEvent = returnPrepared.event;
+      onUpdateBooking({
+        returnSequence: returnPrepared.sequence,
+        returnExportFingerprint: returnPrepared.fingerprint,
       });
 
       return { outboundEvent, returnEvent };
@@ -262,10 +292,10 @@ export default function BookingPanel({
       await openExternalUrl(target.googleCalendarUrl);
       setCalendarNotice(
         leg === 'return'
-          ? 'Retourrit geopend in Google Agenda. Controleer en klik op Opslaan in Google Agenda om de afspraak definitief te bewaren.'
+          ? 'Retourrit geopend in Google Agenda. De gegevens zijn al aan Google doorgegeven; de afspraak staat pas vast nadat je die daar bevestigt.'
           : booking.tripType === 'return'
-            ? 'Heenrit geopend in Google Agenda. Controleer en sla deze op; open daarna hiernaast ook de retourafspraak.'
-            : 'Afspraakconcept geopend in Google Agenda. Controleer en klik in Google Agenda op Opslaan om definitief te bevestigen.',
+            ? 'Heenrit geopend in Google Agenda. De gegevens zijn al aan Google doorgegeven. Bevestig daar en open daarna ook de retourafspraak.'
+            : 'Afspraak geopend in Google Agenda. De gegevens zijn al aan Google doorgegeven; de afspraak staat pas vast nadat je die daar bevestigt.',
       );
     } catch (err) {
       setFormError((err as Error)?.message || 'Kon Google Agenda niet openen.');
@@ -434,7 +464,14 @@ export default function BookingPanel({
               type="time"
               className="text-input"
               value={booking.outboundTime}
-              onChange={(e) => onUpdateBooking({ outboundTime: e.target.value })}
+              onChange={(e) => onUpdateBooking({ outboundTime: e.target.value, outboundDstChoice: '' })}
+            />
+            <DstChoice
+              group="outbound"
+              dateIso={booking.outboundDate}
+              timeHm={booking.outboundTime}
+              choice={booking.outboundDstChoice}
+              onChange={(outboundDstChoice) => onUpdateBooking({ outboundDstChoice })}
             />
           </div>
         </div>
@@ -448,7 +485,9 @@ export default function BookingPanel({
             <strong className="price-ref-value">
               {combinedIndicativeCents !== null
                 ? formatEuroCents(combinedIndicativeCents)
-                : 'Herberekening vereist'}
+                : validOutboundRoute && !selectTariffSchedule(booking.outboundDate)
+                  ? 'Geen gepubliceerd maximumtarief voor deze datum.'
+                  : 'Herberekening vereist'}
             </strong>
             <span className="price-ref-meta">
               {validOutboundRoute && validOutboundFare
@@ -556,7 +595,14 @@ export default function BookingPanel({
                 type="time"
                 className="text-input"
                 value={booking.returnTime}
-                onChange={(e) => onUpdateBooking({ returnTime: e.target.value })}
+                onChange={(e) => onUpdateBooking({ returnTime: e.target.value, returnDstChoice: '' })}
+              />
+              <DstChoice
+                group="return"
+                dateIso={booking.returnDate}
+                timeHm={booking.returnTime}
+                choice={booking.returnDstChoice}
+                onChange={(returnDstChoice) => onUpdateBooking({ returnDstChoice })}
               />
             </div>
           </div>
@@ -862,8 +908,9 @@ export default function BookingPanel({
         )}
 
         <p className="agenda-disclaimer">
-          Google Agenda opent een vooraf ingevuld afspraakconcept. De rit staat pas in je
-          agenda nadat je in Google Agenda zelf op <strong>Opslaan</strong> klikt.
+          Bij het openen van Google Agenda worden de ingevulde afspraakgegevens aan Google
+          doorgegeven. De afspraak wordt pas opgeslagen nadat je deze in Google Agenda
+          bevestigt. Gebruik ICS-export als je de gegevens lokaal wilt houden.
         </p>
 
         {formError && (
@@ -916,5 +963,45 @@ export default function BookingPanel({
         </div>
       </div>
     </section>
+  );
+}
+
+function DstChoice({
+  group,
+  dateIso,
+  timeHm,
+  choice,
+  onChange,
+}: {
+  group: string;
+  dateIso: string;
+  timeHm: string;
+  choice: AmsterdamDstChoice | '';
+  onChange: (choice: AmsterdamDstChoice) => void;
+}) {
+  const inspected = inspectAmsterdamWallTime(dateIso, timeHm);
+  if (inspected.kind !== 'ambiguous') return null;
+  return (
+    <fieldset className="dst-choice">
+      <legend className="field-label">Dit tijdstip bestaat tweemaal</legend>
+      <label className="dst-option">
+        <input
+          type="radio"
+          name={`dst-${group}`}
+          checked={choice === 'cest'}
+          onChange={() => onChange('cest')}
+        />
+        {inspected.cestLabel}
+      </label>
+      <label className="dst-option">
+        <input
+          type="radio"
+          name={`dst-${group}`}
+          checked={choice === 'cet'}
+          onChange={() => onChange('cet')}
+        />
+        {inspected.cetLabel}
+      </label>
+    </fieldset>
   );
 }

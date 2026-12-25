@@ -30,7 +30,7 @@ reviews:
         - iOS Safari en standalone PWA-compatibiliteit: alle bewerkbare invoervelden moeten >= 16px gerenderde font-size behouden om automatische iOS WebKit focuszoom en horizontale overflow te voorkomen. Verbied `100vw`, `user-scalable=no` en `maximum-scale=1`.
         - Flexbox/Grid krimpveiligheid (`min-width: 0`, `max-width: 100%`, `overflow-wrap: anywhere` op lange adressen) en behoud van safe-area-insets.
         - Touch- en pointerevent-afhandeling (zoals pull-to-refresh): controleer op eventlistener-cleanup, React StrictMode-veiligheid, geen conflicten met Leaflet-kaart, invoervelden of autocomplete-dropdowns, en uitschakeling binnen Tauri desktop.
-        - Race conditions, AbortController-afhandeling, toegankelijkheid (WCAG AA / ARIA combobox), en behoud van lokale conceptgegevens (`taxi-prijs:draft:v1`) inclusief het ingevoerde aantal personen en handmatig afgesproken bedrag.
+        - Race conditions, AbortController-afhandeling en toegankelijkheid (WCAG AA / ARIA combobox). Persistente conceptgegevens horen alleen in de geïsoleerde Tauri-app, niet op de gedeelde GitHub Pages-origin.
         - Geen onnodige dependencies en uitsluitend Nederlandse UI-teksten.
     - path: "src/lib/{tariffs,calendar,waypoints,storage,providers/**}.ts"
       instructions: |

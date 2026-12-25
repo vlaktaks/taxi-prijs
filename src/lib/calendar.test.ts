@@ -3,8 +3,17 @@ import {
   amsterdamWallTimeToUtcDate,
   buildCalendarEvent,
   buildIcsFile,
+  inspectAmsterdamWallTime,
   parsePassengerCount,
+  type CalendarRidePayload,
 } from './calendar';
+
+const OUT_ID = '11111111-1111-4111-8111-111111111111';
+const RET_ID = '22222222-2222-4222-8222-222222222222';
+
+function build(payload: CalendarRidePayload, eventId = OUT_ID, sequence = 0) {
+  return buildCalendarEvent(payload, { eventId, sequence });
+}
 import type { GeoAddress } from '../types';
 
 const pickup: GeoAddress = {
@@ -48,7 +57,7 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
     expect(parsePassengerCount('0')).toBeNull();
     expect(parsePassengerCount('abc')).toBeNull();
 
-    const ev = buildCalendarEvent({
+    const ev = build({
       firstName: 'Jan & Piet',
       lastName: 'van der Berg\n<script>alert(1)</script>',
       passengerCount: 6,
@@ -96,7 +105,7 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
   });
 
   it('generates separate outbound and return events in a valid RFC 5545 .ics export', () => {
-    const out = buildCalendarEvent({
+    const out = build({
       firstName: 'Sanne',
       lastName: 'Jansen',
       passengerCount: 1,
@@ -117,7 +126,7 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
       routeSummary: 'Snelste route',
     });
 
-    const ret = buildCalendarEvent({
+    const ret = build({
       firstName: 'Sanne',
       lastName: 'Jansen',
       passengerCount: 1,
@@ -136,7 +145,7 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
       tripType: 'return',
       leg: 'return',
       routeSummary: 'Snelste route',
-    });
+    }, RET_ID);
 
     const ics = buildIcsFile([out, ret], new Date('2026-12-25T12:00:00Z'));
     const unfoldedIcs = ics.replace(/\r\n /g, '');
@@ -147,10 +156,62 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
     expect(unfoldedIcs).toContain('Betaalt via: Contant');
     expect(unfoldedIcs).toContain('(Heenrit)');
     expect(unfoldedIcs).toContain('(Retour)');
+    expect(unfoldedIcs).toContain(`UID:taxiprijs-${OUT_ID}@taxiprijs.local`);
+    expect(unfoldedIcs).toContain(`UID:taxiprijs-${RET_ID}@taxiprijs.local`);
+    expect(out.uid).not.toBe(ret.uid);
+  });
+
+  it('keeps a booking UID when the price changes and gives a new ride a new UID', () => {
+    const base: CalendarRidePayload = {
+      firstName: 'Sanne',
+      lastName: 'Jansen',
+      passengerCount: 2,
+      paymentMethod: 'pin',
+      pickup,
+      destination: dest,
+      stops: [],
+      category: 'car',
+      dateIso: '2026-12-26',
+      timeHm: '08:00',
+      durationSeconds: 1500,
+      distanceMeters: 17_500,
+      indicativeCents: 7279,
+      agreedCents: 11000,
+      agreedPriceScope: 'total',
+      tripType: 'single',
+      leg: 'outbound',
+      routeSummary: 'Snelste route',
+    };
+    const first = build(base);
+    const repriced = build({ ...base, agreedCents: 12000 });
+    const renamed = build({ ...base, firstName: 'Sanneke' });
+    const retimed = build({ ...base, timeHm: '09:15' });
+    const otherRide = build(base, RET_ID);
+    expect(first.uid).toBe(repriced.uid);
+    expect(first.uid).toBe(renamed.uid);
+    expect(first.uid).toBe(retimed.uid);
+    expect(otherRide.uid).not.toBe(first.uid);
+    expect(first.uid).not.toContain('Sanne');
+    expect(first.uid).not.toContain('Damrak');
+  });
+
+  it('requires an explicit choice for the ambiguous autumn fallback hour', () => {
+    const inspected = inspectAmsterdamWallTime('2026-10-25', '02:30');
+    expect(inspected.kind).toBe('ambiguous');
+    if (inspected.kind !== 'ambiguous') return;
+    expect(inspected.cest.toISOString()).toBe('2026-10-25T00:30:00.000Z');
+    expect(inspected.cet.toISOString()).toBe('2026-10-25T01:30:00.000Z');
+    expect(() => amsterdamWallTimeToUtcDate('2026-10-25', '02:30')).toThrow(/tweemaal/);
+    expect(amsterdamWallTimeToUtcDate('2026-10-25', '02:30', 'cest').toISOString()).toBe(
+      '2026-10-25T00:30:00.000Z',
+    );
+    expect(amsterdamWallTimeToUtcDate('2026-10-25', '02:30', 'cet').toISOString()).toBe(
+      '2026-10-25T01:30:00.000Z',
+    );
   });
 
   it('folds long multi-byte UTF-8 diacritic and emoji lines within 75 octets without corrupting characters', () => {
-    const ev = buildCalendarEvent({
+    const ev = build({
       firstName: 'Renée-Élodie',
       lastName: 'van ’t Hooft-Sørenson 🚕✨',
       passengerCount: 3,
