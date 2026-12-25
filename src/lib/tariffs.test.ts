@@ -5,19 +5,25 @@ import {
   centsToEuroInput,
   formatEuroCents,
   parseEuroInputToCents,
+  passengerVehicleIssue,
   selectTariffSchedule,
 } from './tariffs';
 
 describe('tariffs', () => {
   it('selects 2026 official tariffs for 2026 dates and 2027 tariffs for 2027 dates', () => {
-    expect(selectTariffSchedule('2026-05-14').id).toBe('nl-rijksoverheid-2026');
-    expect(selectTariffSchedule('2026-12-31').id).toBe('nl-rijksoverheid-2026');
-    expect(selectTariffSchedule('2027-01-01').id).toBe('nl-rijksoverheid-2027');
-    expect(selectTariffSchedule('2027-08-20').id).toBe('nl-rijksoverheid-2027');
+    expect(selectTariffSchedule('2025-12-31')).toBeNull();
+    expect(selectTariffSchedule('2026-01-01')?.id).toBe('nl-rijksoverheid-2026');
+    expect(selectTariffSchedule('2026-05-14')?.id).toBe('nl-rijksoverheid-2026');
+    expect(selectTariffSchedule('2026-12-31')?.id).toBe('nl-rijksoverheid-2026');
+    expect(selectTariffSchedule('2027-01-01')?.id).toBe('nl-rijksoverheid-2027');
+    expect(selectTariffSchedule('2027-08-20')?.id).toBe('nl-rijksoverheid-2027');
+    expect(selectTariffSchedule('2027-12-31')?.id).toBe('nl-rijksoverheid-2027');
+    expect(selectTariffSchedule('2028-01-01')).toBeNull();
   });
 
   it('matches the official Rijksoverheid 2026 worked example (7 km, 15 min, car = € 34,30)', () => {
     const schedule = selectTariffSchedule('2026-06-01');
+    if (!schedule) throw new Error('missing 2026 schedule');
     const res = calculateFare({
       distanceMeters: 7_000,
       durationSeconds: 15 * 60,
@@ -33,6 +39,7 @@ describe('tariffs', () => {
 
   it('calculates 2026 van (5–8 passengers) tariffs accurately', () => {
     const schedule = selectTariffSchedule('2026-10-10');
+    if (!schedule) throw new Error('missing 2026 schedule');
     const res = calculateFare({
       distanceMeters: 12_500, // 12.5 km * 4.00 = 50.00
       durationSeconds: 20 * 60, // 20 min * 0.59 = 11.80
@@ -48,6 +55,7 @@ describe('tariffs', () => {
 
   it('calculates 2027 car and van tariffs accurately', () => {
     const schedule = selectTariffSchedule('2027-03-15');
+    if (!schedule) throw new Error('missing 2027 schedule');
     const car = calculateFare({
       distanceMeters: 10_000, // 10 * 3.31 = 33.10
       durationSeconds: 10 * 60, // 10 * 0.55 = 5.50
@@ -78,10 +86,13 @@ describe('tariffs', () => {
     expect(res.distanceCents).toBe(493);
     expect(res.timeCents).toBe(78);
     expect(res.totalCents).toBe(1002);
+    expect(res.billedDurationSeconds).toBe(90);
+    expect(res.billedDistanceMeters).toBe(1555);
   });
 
   it('supports custom operator rates without mutating official reference schedules', () => {
     const schedule = selectTariffSchedule('2026-04-01');
+    if (!schedule) throw new Error('missing 2026 schedule');
     const res = calculateFare({
       distanceMeters: 10_000,
       durationSeconds: 600,
@@ -104,5 +115,13 @@ describe('tariffs', () => {
     expect(parseEuroInputToCents('-10')).toBeNull();
     expect(parseEuroInputToCents('abc')).toBeNull();
     expect(centsToEuroInput(4850)).toBe('48,50');
+  });
+
+  it('allows a taxibus with fewer than five passengers and rejects six people in a car', () => {
+    expect(passengerVehicleIssue('van', 3)).toBeNull();
+    expect(passengerVehicleIssue('van', 5)).toBeNull();
+    expect(passengerVehicleIssue('car', 4)).toBeNull();
+    expect(passengerVehicleIssue('car', 6)).toMatch(/personenauto/);
+    expect(passengerVehicleIssue('van', 9)).toMatch(/taxibus/);
   });
 });

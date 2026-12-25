@@ -104,6 +104,95 @@ export function isConflictingPullTarget(flags: PullTargetFlags): boolean {
   return flags.insideMap || flags.insideListbox || flags.insideInteractive;
 }
 
+export const SCROLL_TOP_TOLERANCE_PX = 2;
+
+export function isScrollAtTop(scrollTop: number): boolean {
+  return Number.isFinite(scrollTop) && scrollTop <= SCROLL_TOP_TOLERANCE_PX;
+}
+
+export type PullPhase = 'idle' | 'tracking' | 'pulling' | 'armed' | 'refreshing' | 'cancelled';
+
+export interface PullGestureState {
+  phase: PullPhase;
+  anchorX: number;
+  anchorY: number;
+  offset: number;
+}
+
+export function createPullGestureState(): PullGestureState {
+  return { phase: 'idle', anchorX: 0, anchorY: 0, offset: 0 };
+}
+
+export type PullGestureEvent =
+  | {
+      type: 'start';
+      x: number;
+      y: number;
+      scrollTop: number;
+      pointerCount: number;
+      conflicting: boolean;
+      zoomed: boolean;
+    }
+  | { type: 'move'; x: number; y: number; scrollTop: number; pointerCount: number }
+  | { type: 'end'; scrollTop: number }
+  | { type: 'cancel' }
+  | { type: 'reset' };
+
+export function reducePullGesture(state: PullGestureState, event: PullGestureEvent): PullGestureState {
+  if (state.phase === 'refreshing' && event.type !== 'reset') return state;
+  if (event.type === 'reset' || event.type === 'cancel') return createPullGestureState();
+
+  if (event.type === 'start') {
+    if (event.pointerCount !== 1 || event.conflicting || event.zoomed) return createPullGestureState();
+    return {
+      phase: 'tracking',
+      anchorX: event.x,
+      anchorY: event.y,
+      offset: 0,
+    };
+  }
+
+  if (state.phase === 'idle' || state.phase === 'cancelled') return state;
+
+  if (event.type === 'end') {
+    if (
+      (state.phase === 'armed' || shouldTriggerPullRefresh(state.offset)) &&
+      isScrollAtTop(event.scrollTop)
+    ) {
+      return { ...state, phase: 'refreshing' };
+    }
+    return createPullGestureState();
+  }
+
+  if (event.pointerCount !== 1) return createPullGestureState();
+
+  if (!isScrollAtTop(event.scrollTop)) {
+    return {
+      phase: 'tracking',
+      anchorX: event.x,
+      anchorY: event.y,
+      offset: 0,
+    };
+  }
+
+  const dx = event.x - state.anchorX;
+  const dy = event.y - state.anchorY;
+  if (state.phase === 'tracking') {
+    if (dy < -8) return createPullGestureState();
+    if (Math.abs(dx) > 18 && Math.abs(dx) > Math.abs(dy) * 1.15) return createPullGestureState();
+  }
+
+  const offset = computeDampedPullOffset(dy);
+  if (offset <= 0) {
+    return { ...state, phase: 'tracking', offset: 0 };
+  }
+  return {
+    ...state,
+    phase: shouldTriggerPullRefresh(offset) ? 'armed' : 'pulling',
+    offset,
+  };
+}
+
 export function inspectDomPullTarget(target: EventTarget | null): PullTargetFlags {
   if (!(target instanceof Element)) {
     return {

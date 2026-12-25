@@ -1,3 +1,4 @@
+import { isTauri } from '@tauri-apps/api/core';
 import type {
   AppDraftSession,
   BookingDraft,
@@ -5,6 +6,7 @@ import type {
   PaymentMethod,
   StopPoint,
 } from '../types';
+import { createEventId, isEventId } from './calendar';
 import { todayAmsterdamIso } from './tariffs';
 
 export const DRAFT_STORAGE_KEY = 'taxi-prijs:draft:v1';
@@ -34,7 +36,50 @@ export function defaultBookingDraft(now: Date = new Date()): BookingDraft {
     returnStops: [],
     returnCustomized: false,
     returnSelectedKind: 'fastest',
+    outboundEventId: createEventId(),
+    returnEventId: createEventId(),
+    outboundSequence: 0,
+    returnSequence: 0,
+    outboundExportFingerprint: '',
+    returnExportFingerprint: '',
+    outboundDstChoice: '',
+    returnDstChoice: '',
   };
+}
+
+export function persistentDraftsEnabled(): boolean {
+  try {
+    return isTauri();
+  } catch {
+    return false;
+  }
+}
+
+/** Removes only this app's draft key. Never clears other apps on the same origin. */
+export function purgeSharedOriginDraft(): void {
+  try {
+    localStorage.removeItem(DRAFT_STORAGE_KEY);
+  } catch {
+    // Ignore if storage is unavailable.
+  }
+}
+
+const CREATED_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+
+export function readCreatedAtMs(value: unknown): number | null {
+  if (typeof value !== 'string' || !CREATED_AT_RE.test(value)) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function isDraftRetentionExceeded(
+  createdAt: string | undefined,
+  now: Date = new Date(),
+): boolean {
+  const ms = readCreatedAtMs(createdAt);
+  if (ms === null) return true;
+  if (ms > now.getTime()) return true;
+  return now.getTime() - ms > DRAFT_MAX_AGE_MS;
 }
 
 export function createInitialSession(now: Date = new Date()): AppDraftSession {
@@ -52,6 +97,26 @@ export function createInitialSession(now: Date = new Date()): AppDraftSession {
     selectedRouteKind: 'fastest',
     booking: defaultBookingDraft(now),
   };
+}
+
+export function hasUnsavedRideData(session: AppDraftSession): boolean {
+  const b = session.booking;
+  return Boolean(
+    session.pickup ||
+      session.destination ||
+      session.pickupQuery.trim() ||
+      session.destinationQuery.trim() ||
+      session.stops.some((s) => s.query.trim() || s.address) ||
+      b.firstName.trim() ||
+      b.lastName.trim() ||
+      b.passengerCountInput.trim() ||
+      (b.agreedPriceTouched && b.agreedPriceInput.trim()) ||
+      b.returnPickup ||
+      b.returnDestination ||
+      b.returnPickupQuery.trim() ||
+      b.returnDestinationQuery.trim() ||
+      b.returnStops.some((s) => s.query.trim() || s.address),
+  );
 }
 
 export function hasSensitiveBookingData(session: AppDraftSession): boolean {
@@ -93,28 +158,23 @@ function sanitizeStops(raw: unknown): StopPoint[] {
     }));
 }
 
-export function loadDraftSession(now: Date = new Date()): AppDraftSession {
+export function loadIsolatedDraft(now: Date = new Date()): AppDraftSession {
   const fallback = createInitialSession(now);
   try {
     const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
-    if (!parsed || parsed.version !== 1) return fallback;
-
-    const originIso =
-      typeof parsed.createdAt === 'string'
-        ? parsed.createdAt
-        : typeof parsed.savedAt === 'string'
-          ? parsed.savedAt
-          : null;
-
-    if (originIso) {
-      const originMs = Date.parse(originIso);
-      if (Number.isFinite(originMs) && now.getTime() - originMs > DRAFT_MAX_AGE_MS) {
-        localStorage.removeItem(DRAFT_STORAGE_KEY);
-        return fallback;
-      }
+    if (!parsed || parsed.version !== 1) {
+      purgeSharedOriginDraft();
+      return fallback;
     }
+
+    const originMs = readCreatedAtMs(parsed.createdAt);
+    if (originMs === null || originMs > now.getTime() || now.getTime() - originMs > DRAFT_MAX_AGE_MS) {
+      purgeSharedOriginDraft();
+      return fallback;
+    }
+    const originIso = parsed.createdAt as string;
 
     const rawBooking =
       parsed.booking && typeof parsed.booking === 'object'
@@ -186,6 +246,40 @@ export function loadDraftSession(now: Date = new Date()): AppDraftSession {
         rawBooking.returnSelectedKind === 'longest'
           ? rawBooking.returnSelectedKind
           : 'fastest',
+      outboundEventId:
+        typeof rawBooking.outboundEventId === 'string' && isEventId(rawBooking.outboundEventId)
+          ? rawBooking.outboundEventId
+          : createEventId(),
+      returnEventId:
+        typeof rawBooking.returnEventId === 'string' && isEventId(rawBooking.returnEventId)
+          ? rawBooking.returnEventId
+          : createEventId(),
+      outboundSequence:
+        typeof rawBooking.outboundSequence === 'number' &&
+        Number.isSafeInteger(rawBooking.outboundSequence) &&
+        rawBooking.outboundSequence >= 0
+          ? rawBooking.outboundSequence
+          : 0,
+      returnSequence:
+        typeof rawBooking.returnSequence === 'number' &&
+        Number.isSafeInteger(rawBooking.returnSequence) &&
+        rawBooking.returnSequence >= 0
+          ? rawBooking.returnSequence
+          : 0,
+      outboundExportFingerprint:
+        typeof rawBooking.outboundExportFingerprint === 'string'
+          ? rawBooking.outboundExportFingerprint.slice(0, 4000)
+          : '',
+      returnExportFingerprint:
+        typeof rawBooking.returnExportFingerprint === 'string'
+          ? rawBooking.returnExportFingerprint.slice(0, 4000)
+          : '',
+      outboundDstChoice: rawBooking.outboundDstChoice === 'cest' || rawBooking.outboundDstChoice === 'cet'
+        ? rawBooking.outboundDstChoice
+        : '',
+      returnDstChoice: rawBooking.returnDstChoice === 'cest' || rawBooking.returnDstChoice === 'cet'
+        ? rawBooking.returnDstChoice
+        : '',
     };
 
     return {
@@ -209,22 +303,44 @@ export function loadDraftSession(now: Date = new Date()): AppDraftSession {
       booking,
     };
   } catch {
+    purgeSharedOriginDraft();
     return fallback;
   }
 }
 
-export function saveDraftSession(session: AppDraftSession, now: Date = new Date()): void {
+export function saveIsolatedDraft(session: AppDraftSession, now: Date = new Date()): void {
   try {
     const iso = now.toISOString();
+    const createdMs = readCreatedAtMs(session.createdAt);
+    if (createdMs === null || createdMs > now.getTime() || now.getTime() - createdMs > DRAFT_MAX_AGE_MS) {
+      purgeSharedOriginDraft();
+      return;
+    }
     const next: AppDraftSession = {
       ...session,
-      createdAt: session.createdAt ?? iso,
+      createdAt: session.createdAt,
       savedAt: iso,
     };
     localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(next));
   } catch {
     // Ignore storage quota errors cleanly without crashing UI.
   }
+}
+
+export function loadDraftSession(now: Date = new Date()): AppDraftSession {
+  if (!persistentDraftsEnabled()) {
+    purgeSharedOriginDraft();
+    return createInitialSession(now);
+  }
+  return loadIsolatedDraft(now);
+}
+
+export function saveDraftSession(session: AppDraftSession, now: Date = new Date()): void {
+  if (!persistentDraftsEnabled()) {
+    purgeSharedOriginDraft();
+    return;
+  }
+  saveIsolatedDraft(session, now);
 }
 
 export function clearDraftSession(): void {

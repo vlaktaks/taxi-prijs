@@ -1333,6 +1333,37 @@ input[type='time'].text-input {
   will-change: transform, opacity;
 }
 
+.ptr-indicator.is-confirm {
+  pointer-events: auto;
+}
+
+.ptr-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  max-width: min(92vw, 420px);
+  padding: 8px 10px;
+  color: #0b0c0e;
+  background: #f5c400;
+  font-size: 16px;
+}
+
+.dst-choice {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
+.dst-option {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  font-size: 16px;
+}
+
 .ptr-badge {
   width: 38px;
   height: 38px;

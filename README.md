@@ -14,7 +14,7 @@ Eén gedeelde React + TypeScript + Vite-codebase verschijnt in twee vormen:
   conceptgegevens op in een eigen WebKitGTK-datamap, zonder Python-server,
   localhost-poort of browserafhankelijkheid.
 
-Huidige release: **v0.1.1** (2026-12-25). De live GitHub Pages-site en het
+Huidige release: **v0.1.2** (2026-12-25). De live GitHub Pages-site en het
 AUR-pakket `taxi-prijs` leveren exact dezelfde vrijgegeven versie.
 
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -73,11 +73,14 @@ AUR-pakket `taxi-prijs` leveren exact dezelfde vrijgegeven versie.
 - **Native-achtige iOS & mobiele PWA-ervaring:** geen ongewenste focuszoom of
   horizontale viewport-overflow op iPhone (alle invoervelden `>= 16 px`,
   safe-area-insets en krimpveilige containers) plus een vloeiende pull-to-refresh
-  bovenaan het scherm zonder verlies van conceptgegevens.
-- **Veilig conceptbeheer (`Nieuwe rit`):** tijdelijke lokale conceptsessie
-  overleeft verversen, pull-to-refresh en herstarten, verloopt automatisch na
-  een harde grens van 7 dagen en vraagt bevestiging voordat ingevulde
-  klantgegevens worden gewist.
+  bovenaan het scherm. Op de website vernieuwt dat de route in het geheugen; een
+  volledige herlaadactie vraagt bevestiging als er nog ritgegevens openstaan.
+- **Veilig conceptbeheer (`Nieuwe rit`):** de desktopapp bewaart een tijdelijk
+  concept in de eigen WebKit-datamap, maximaal 7 dagen vanaf creatie. De
+  website op GitHub Pages bewaart geen klant- of ritgegevens, omdat die origin
+  met andere sites gedeeld wordt. Een eigen domein is de enige latere manier
+  om geïsoleerde PWA-opslag te krijgen; dat wordt niet zonder toestemming
+  geregistreerd.
 
 ---
 
@@ -139,7 +142,7 @@ Controleer het versienummer via de CLI:
 
 ```bash
 src-tauri/target/release/taxi-prijs --version
-# taxi-prijs 0.1.1
+# taxi-prijs 0.1.2
 ```
 
 Desktop-eigenschappen:
@@ -198,7 +201,7 @@ Externe diensten zijn geïsoleerd achter vervangbare adapters in
 | Onderdeel | Dienst / Host | Doel & Licentie / Voorwaarden | Verzonden gegevens |
 |-----------|---------------|-------------------------------|--------------------|
 | **Adreszoeken** | `https://api.pdok.nl/bzk/locatieserver/search/v3_1` | Officiële Nederlandse overheids-API (Kadaster / BAG open data, publiek & commercieel toegestaan, geen API-sleutel). Publieke OSMF Nominatim wordt **niet** gebruikt voor autocomplete. | Alleen de ingetypte adreszoekterm |
-| **Autorouting** | `https://brouter.de/brouter` (`BRouterRoutingProvider`, plus `OsrmRoutingProvider` voor eigen OSRM-servers) | Open-source OpenStreetMap-autorouting (`car-fast` / `car-eco` + echte alternatieven). Voor grootschalig commercieel productiegebruik kan de adapter één-op-één naar een eigen BRouter- of OSRM-instantie wijzen. | Uitsluitend lengte- en breedtegraden (`lon,lat`) van routepunten |
+| **Autorouting** | `https://brouter.de/brouter` (`BRouterRoutingProvider`) | Open-source OpenStreetMap-autorouting (`car-fast` / `car-eco` + echte alternatieven). Time-outs worden niet als “geen route” gecachet. | Uitsluitend lengte- en breedtegraden (`lon,lat`) van routepunten |
 | **Kaarttegels** | `https://tile.openstreetmap.org/{z}/{x}/{y}.png` via Leaflet | Standaard OSM-rastertegels conform OSMF Tile Usage Policy (eigen `User-Agent` in Tauri, standaard HTTP-caching, geen bulk/offline-prefetch, zichtbare ODbL-attributie + `fixthemap`-link). | Zichtbare kaarttegel-coördinaten (`z/x/y`) |
 | **Agenda** | `https://calendar.google.com/calendar/render?action=TEMPLATE&...` | Alleen geopend in een nieuw browsertabblad / externe systeem-browser wanneer de chauffeur zelf op `Toevoegen aan Google Agenda` klikt. | Alleen het door de chauffeur ingevulde afspraakconcept |
 
@@ -214,13 +217,14 @@ geïntegreerd onder de kaart.
 - **Geen persoonsgegevens naar kaart- of routeproviders:** klantnamen, datums,
   tijden en afgesproken prijzen verlaten de applicatie nooit richting PDOK,
   BRouter of OpenStreetMap.
-- **Google Agenda zonder API-keys of OAuth:** de knop opent een vooraf ingevuld
-  Google Agenda-concept. Een geopende link betekent **niet** dat de rit al
-  definitief geboekt of opgeslagen is; de chauffeur controleert en bewaart de
-  afspraak zelf in Google Agenda (of gebruikt de lokale `.ics`-download).
-- **Minimale lokale opslag:** enkel één tijdelijk concept (`taxi-prijs:draft:v1`
-  in `localStorage`) met een maximale bewaartermijn van 7 dagen en directe
-  verwijdering via `Nieuwe rit`. Geen permanente klantendatabase of ritgeschiedenis.
+- **Google Agenda zonder API-keys of OAuth:** de knop opent een vooraf ingevulde
+  link. Daarmee worden de afspraakgegevens al aan Google doorgegeven, ook als
+  de afspraak daarna niet wordt opgeslagen. Gebruik `.ics` om de gegevens lokaal
+  te houden.
+- **Opslag:** de website schrijft geen ritconcept naar `localStorage`. Een oud
+  sleutel `taxi-prijs:draft:v1` wordt bij het openen verwijderd, zonder andere
+  sites op dezelfde origin te wissen. Alleen de Tauri-app bewaart een concept,
+  maximaal 7 dagen, en negeert corrupte of toekomstige tijdstempels.
 - **Tauri-hardening:** `freezePrototype: true`, `withGlobalTauri: false`,
   restrictieve CSP, `local-only` navigatieslot en een strikte `opener`-allowlist
   zonder shell- of algemene bestandssysteemtoegang.
@@ -234,8 +238,10 @@ geïntegreerd onder de kaart.
 
 - **Wat offline werkt:** de geïnstalleerde PWA- en Tauri-appshell (inclusief
   gecompileerde JS-, CSS- en fontbundels) start volledig offline op, inclusief
-  het bekijken, aanpassen of wissen van een opgeslagen lokaal ritconcept (naam,
-  adressen, datum/tijd en afgesproken bedrag). Voor een agenda-export met
+  het bekijken van de appschil. Op de website zijn ritgegevens alleen in het
+  geheugen van de open sessie aanwezig en verdwijnen bij een volledige herlaadactie.
+  De desktopapp kan een lokaal concept tonen tot de bewaartermijn van 7 dagen.
+  Voor een agenda-export met
   actuele afstand en rijtijd moet de route minstens één keer in de huidige
   sessie online berekend zijn.
 - **Wat netwerk vereist:** nieuwe adreszoekopdrachten (PDOK), nieuwe

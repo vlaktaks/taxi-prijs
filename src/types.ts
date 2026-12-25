@@ -38,6 +38,8 @@ export interface CalculatedRouteOption {
 export interface RouteSet {
   options: CalculatedRouteOption[];
   singleRouteOnly: boolean;
+  /** True when a requested alternative timed out, failed, or was invalid. Never means the missing route was confirmed absent. */
+  alternativesIncomplete: boolean;
   calculatedAt: string;
   signature: string;
 }
@@ -45,6 +47,8 @@ export interface RouteSet {
 export type TripType = 'single' | 'return';
 export type AgreedPriceScope = 'total' | 'per_ride';
 export type PaymentMethod = 'pin' | 'cash' | 'invoice' | 'tikkie';
+/** Which of the two valid Europe/Amsterdam instants the user chose during the autumn fallback. */
+export type AmsterdamDstChoice = 'cest' | 'cet';
 
 export interface BookingDraft {
   open: boolean;
@@ -67,6 +71,15 @@ export interface BookingDraft {
   returnStops: StopPoint[];
   returnCustomized: boolean;
   returnSelectedKind: RouteChoiceKind;
+  /** Stable per-booking identity. Not derived from customer data. */
+  outboundEventId: string;
+  returnEventId: string;
+  outboundSequence: number;
+  returnSequence: number;
+  outboundExportFingerprint: string;
+  returnExportFingerprint: string;
+  outboundDstChoice: AmsterdamDstChoice | '';
+  returnDstChoice: AmsterdamDstChoice | '';
 }
 
 export interface AppDraftSession {

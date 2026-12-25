@@ -38,8 +38,8 @@ One shared React + TypeScript + Vite frontend ships as:
   - Dutch address search: PDOK Locatieserver (`api.pdok.nl`, official Dutch
     government BAG open data; never use public Nominatim for autocomplete).
   - Car routing & genuine route alternatives: BRouter OpenStreetMap GeoJSON
-    adapter (`brouter.de`, plus an `OsrmRoutingProvider` adapter for optional
-    self-hosted OSRM backends). Never synthesize fake detours.
+    adapter (`brouter.de`). Never synthesize fake detours. Incomplete timeouts
+    are not cached as a full result.
   - Never send customer names, agreed prices or booking metadata to geocoding,
     tile or routing endpoints.
 - PWA is hand-rolled (`public/manifest.webmanifest`, `public/sw.js`). Service

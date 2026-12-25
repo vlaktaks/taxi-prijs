@@ -6,10 +6,25 @@ import type {
 } from '../../types';
 import { buildRouteSignature } from '../waypoints';
 
+export type RouteFetchStatus = 'ok' | 'absent' | 'timeout' | 'network' | 'invalid' | 'cancelled';
+
+export interface RouteFetchOutcome {
+  status: RouteFetchStatus;
+  route?: RawCandidateRoute;
+}
+
 export interface RoutingProvider {
   readonly id: string;
   readonly name: string;
-  calculateRoutes(waypoints: GeoAddress[], signal?: AbortSignal): Promise<RouteSet>;
+  calculateRoutes(
+    waypoints: GeoAddress[],
+    signal?: AbortSignal,
+    options?: { fresh?: boolean },
+  ): Promise<RouteSet>;
+}
+
+export function routeFetchIsCacheable(outcomes: RouteFetchOutcome[]): boolean {
+  return outcomes.every((o) => o.status === 'ok' || o.status === 'absent');
 }
 
 export interface RawCandidateRoute {
@@ -91,6 +106,7 @@ export function classifyRouteCandidates(
   if (unique.length === 1) {
     const only = unique[0];
     return {
+      alternativesIncomplete: false,
       singleRouteOnly: true,
       calculatedAt: now.toISOString(),
       signature,
@@ -168,6 +184,7 @@ export function classifyRouteCandidates(
   }
 
   return {
+    alternativesIncomplete: false,
     singleRouteOnly: options.length === 1,
     calculatedAt: now.toISOString(),
     signature,
@@ -231,14 +248,17 @@ export class BRouterRoutingProvider implements RoutingProvider {
   private readonly baseUrl: string;
   private readonly cache = new Map<string, CachedRouteSet>();
   private lastRequestAt = 0;
+  private readonly optionalTimeoutMs: number;
 
-  constructor(baseUrl: string = DEFAULT_BRouter_BASE_URL) {
+  constructor(baseUrl: string = DEFAULT_BRouter_BASE_URL, optionalTimeoutMs = 3_200) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.optionalTimeoutMs = optionalTimeoutMs;
   }
 
   async calculateRoutes(
     waypoints: GeoAddress[],
     signal?: AbortSignal,
+    options?: { fresh?: boolean },
   ): Promise<RouteSet> {
     if (waypoints.length < 2) {
       throw new Error('Minimaal een ophaaladres en bestemming zijn vereist.');
@@ -247,7 +267,7 @@ export class BRouterRoutingProvider implements RoutingProvider {
     const signature = buildRouteSignature(waypoints);
     const now = Date.now();
     const cached = this.cache.get(signature);
-    if (cached && cached.expiresAt > now) {
+    if (!options?.fresh && cached && cached.expiresAt > now && !cached.routeSet.alternativesIncomplete) {
       return cached.routeSet;
     }
 
@@ -255,7 +275,7 @@ export class BRouterRoutingProvider implements RoutingProvider {
       .map((w) => `${w.lon.toFixed(6)},${w.lat.toFixed(6)}`)
       .join('|');
 
-    const candidates: RawCandidateRoute[] = [];
+    const outcomes: RouteFetchOutcome[] = [];
 
     // 1. Primary fast car profile (required)
     const fastPrimary = await this.fetchProfile(
@@ -266,42 +286,38 @@ export class BRouterRoutingProvider implements RoutingProvider {
       true,
       signal,
     );
-    if (fastPrimary) candidates.push(fastPrimary);
+    outcomes.push(fastPrimary);
+    if (fastPrimary.status !== 'ok' || !fastPrimary.route) {
+      throw new Error('Geen geldige autoroute gevonden tussen deze adressen.');
+    }
 
     // 2. Eco / shorter-distance car profile
-    const ecoPrimary = await this.fetchProfile(
-      lonlats,
-      'car-eco',
-      0,
-      'Zuinige / kortere autoroute',
-      false,
-      signal,
+    outcomes.push(
+      await this.fetchProfile(lonlats, 'car-eco', 0, 'Zuinige / kortere autoroute', false, signal),
     );
-    if (ecoPrimary) candidates.push(ecoPrimary);
 
     // 3. First genuine alternative on car-fast (only for 2-point or modest multi-stop routes)
     if (waypoints.length <= 4) {
-      const fastAlt1 = await this.fetchProfile(
-        lonlats,
-        'car-fast',
-        1,
-        'Alternatieve hoofdroute',
-        false,
-        signal,
+      outcomes.push(
+        await this.fetchProfile(lonlats, 'car-fast', 1, 'Alternatieve hoofdroute', false, signal),
       );
-      if (fastAlt1) candidates.push(fastAlt1);
     }
 
+    const candidates = outcomes.flatMap((o) => (o.status === 'ok' && o.route ? [o.route] : []));
     const routeSet = classifyRouteCandidates(candidates, signature);
-
-    if (this.cache.size >= ROUTE_CACHE_MAX) {
-      const firstKey = this.cache.keys().next().value;
-      if (firstKey !== undefined) this.cache.delete(firstKey);
+    routeSet.alternativesIncomplete = !routeFetchIsCacheable(outcomes);
+    if (routeSet.alternativesIncomplete) {
+      this.cache.delete(signature);
+    } else {
+      if (this.cache.size >= ROUTE_CACHE_MAX) {
+        const firstKey = this.cache.keys().next().value;
+        if (firstKey !== undefined) this.cache.delete(firstKey);
+      }
+      this.cache.set(signature, {
+        expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
+        routeSet,
+      });
     }
-    this.cache.set(signature, {
-      expiresAt: Date.now() + ROUTE_CACHE_TTL_MS,
-      routeSet,
-    });
 
     return routeSet;
   }
@@ -337,7 +353,7 @@ export class BRouterRoutingProvider implements RoutingProvider {
     summaryLabel: string,
     required: boolean,
     signal?: AbortSignal,
-  ): Promise<RawCandidateRoute | null> {
+  ): Promise<RouteFetchOutcome> {
     if (signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
@@ -349,7 +365,7 @@ export class BRouterRoutingProvider implements RoutingProvider {
     const timeoutController = new AbortController();
     const timeoutId = globalThis.setTimeout(
       () => timeoutController.abort(),
-      required ? 12_000 : 3_200,
+      required ? 12_000 : this.optionalTimeoutMs,
     );
     const onParentAbort = () => timeoutController.abort();
     signal?.addEventListener('abort', onParentAbort, { once: true });
@@ -364,7 +380,8 @@ export class BRouterRoutingProvider implements RoutingProvider {
       });
 
       if (!res.ok) {
-        if (!required) return null;
+        if (!required && (res.status === 400 || res.status === 404)) return { status: 'absent' };
+        if (!required) return { status: 'invalid' };
         const msg = await res.text().catch(() => '');
         if (res.status === 400 && msg.toLowerCase().includes('position not mapped')) {
           throw new Error(
@@ -376,14 +393,17 @@ export class BRouterRoutingProvider implements RoutingProvider {
 
       const json = (await res.json()) as unknown;
       const parsed = parseBRouterGeoJson(json, summaryLabel);
-      if (!parsed && required) {
-        throw new Error('Geen geldige route ontvangen van de routeplanner.');
+      if (!parsed) {
+        return required
+          ? { status: 'invalid' }
+          : { status: 'absent' };
       }
-      return parsed;
+      return { status: 'ok', route: parsed };
     } catch (err) {
       if (signal?.aborted) throw err;
-      if (!required) return null;
-      if ((err as Error)?.name === 'AbortError') {
+      const aborted = (err as Error)?.name === 'AbortError';
+      if (!required) return { status: aborted ? 'timeout' : 'network' };
+      if (aborted) {
         throw new Error('De routeplanner reageerde te traag. Probeer het opnieuw.');
       }
       throw err;
@@ -391,68 +411,5 @@ export class BRouterRoutingProvider implements RoutingProvider {
       globalThis.clearTimeout(timeoutId);
       signal?.removeEventListener('abort', onParentAbort);
     }
-  }
-}
-
-/**
- * Optional self-hosted OSRM-compatible adapter (e.g. local/company OSRM server)
- * so operators can switch routing backends via configuration without rewriting UI.
- */
-export class OsrmRoutingProvider implements RoutingProvider {
-  readonly id = 'osrm-custom';
-  readonly name = 'OSRM Compatibele Router';
-  private readonly baseUrl: string;
-
-  constructor(baseUrl: string) {
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
-  }
-
-  async calculateRoutes(
-    waypoints: GeoAddress[],
-    signal?: AbortSignal,
-  ): Promise<RouteSet> {
-    if (waypoints.length < 2) {
-      throw new Error('Minimaal twee routepunten vereist.');
-    }
-    const coords = waypoints
-      .map((w) => `${w.lon.toFixed(6)},${w.lat.toFixed(6)}`)
-      .join(';');
-    const url = `${this.baseUrl}/route/v1/driving/${coords}?alternatives=3&geometries=geojson&overview=full`;
-
-    const res = await fetch(url, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-      signal,
-    });
-    if (!res.ok) {
-      throw new Error(`Routeberekening mislukt (HTTP ${res.status}).`);
-    }
-    const data = (await res.json()) as {
-      code?: string;
-      routes?: Array<{
-        distance?: number;
-        duration?: number;
-        legs?: Array<{ summary?: string }>;
-        geometry?: { coordinates?: number[][] };
-      }>;
-    };
-
-    if (data.code !== 'Ok' || !data.routes?.length) {
-      throw new Error('Geen autoroute beschikbaar tussen deze adressen.');
-    }
-
-    const candidates: RawCandidateRoute[] = data.routes.map((r, i) => ({
-      summary:
-        r.legs?.map((l) => l.summary).filter(Boolean).join(' · ') ||
-        `Route ${i + 1}`,
-      distanceMeters: Number(r.distance ?? 0),
-      durationSeconds: Number(r.duration ?? 0),
-      geometry: (r.geometry?.coordinates ?? []).map((c) => ({
-        lon: Number(c[0]),
-        lat: Number(c[1]),
-      })),
-    }));
-
-    return classifyRouteCandidates(candidates, buildRouteSignature(waypoints));
   }
 }

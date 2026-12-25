@@ -20,6 +20,7 @@ import {
   calculateFare,
   centsToEuroInput,
   formatEuroCents,
+  passengerVehicleIssue,
   selectTariffSchedule,
   type VehicleCategory,
 } from './lib/tariffs';
@@ -29,6 +30,8 @@ import {
   clearDraftSession,
   createInitialSession,
   hasSensitiveBookingData,
+  hasUnsavedRideData,
+  isDraftRetentionExceeded,
   loadDraftSession,
   saveDraftSession,
 } from './lib/storage';
@@ -82,10 +85,6 @@ export default function App() {
     saveDraftSession(session);
   }, [session]);
 
-  const flushDraftSession = useCallback(() => {
-    saveDraftSession(sessionRef.current);
-  }, []);
-
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
     const onOffline = () => setIsOnline(false);
@@ -133,15 +132,22 @@ export default function App() {
     [session.booking.open, session.booking.outboundDate],
   );
 
+  const passengerIssue = useMemo(() => {
+    const count = Number(session.booking.passengerCountInput);
+    if (!session.booking.passengerCountInput.trim()) return null;
+    if (!Number.isInteger(count)) return 'Vul een geldig aantal personen in.';
+    return passengerVehicleIssue(session.category, count);
+  }, [session.booking.passengerCountInput, session.category]);
+
   const activeFare = useMemo(() => {
-    if (!activeRoute) return null;
+    if (!activeRoute || !effectiveSchedule || passengerIssue) return null;
     return calculateFare({
       distanceMeters: activeRoute.distanceMeters,
       durationSeconds: activeRoute.durationSeconds,
       category: session.category,
       schedule: effectiveSchedule,
     });
-  }, [activeRoute, session.category, effectiveSchedule]);
+  }, [activeRoute, session.category, effectiveSchedule, passengerIssue]);
 
   const returnWaypointsCheck = useMemo(
     () =>
@@ -191,6 +197,7 @@ export default function App() {
       const nextSet = await routingProvider.calculateRoutes(
         check.waypoints,
         controller.signal,
+        { fresh: false },
       );
       if (controller.signal.aborted || reqGen !== outboundGenRef.current) return;
       setRouteSet(nextSet);
@@ -257,6 +264,7 @@ export default function App() {
       const nextSet = await routingProvider.calculateRoutes(
         check.waypoints,
         controller.signal,
+        { fresh: false },
       );
       if (controller.signal.aborted || reqGen !== returnGenRef.current) return;
       setReturnRouteSet(nextSet);
@@ -356,6 +364,78 @@ export default function App() {
     }, 60);
   };
 
+  const handleSoftRefresh = useCallback(async () => {
+    setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : true);
+    if (isDraftRetentionExceeded(sessionRef.current.createdAt, new Date())) {
+      clearDraftSession();
+      setSession(createInitialSession());
+      setRouteSet(null);
+      setReturnRouteSet(null);
+      return;
+    }
+    const current = sessionRef.current;
+    const check = validateWaypoints(current.pickup, current.stops, current.destination);
+    if (!check.ok || !navigator.onLine) return;
+    outboundAbortRef.current?.abort();
+    const controller = new AbortController();
+    outboundAbortRef.current = controller;
+    outboundGenRef.current += 1;
+    const reqGen = outboundGenRef.current;
+    setRouteLoading(true);
+    setRouteError(null);
+    try {
+      const nextSet = await routingProvider.calculateRoutes(check.waypoints, controller.signal, {
+        fresh: true,
+      });
+      if (controller.signal.aborted || reqGen !== outboundGenRef.current) return;
+      setRouteSet(nextSet);
+      setRouteLoading(false);
+      if (current.booking.tripType === 'return') {
+        const returnCheck = validateWaypoints(
+          current.booking.returnPickup,
+          current.booking.returnStops,
+          current.booking.returnDestination,
+        );
+        if (returnCheck.ok) {
+          try {
+            const returnSet = await routingProvider.calculateRoutes(returnCheck.waypoints, controller.signal, {
+              fresh: true,
+            });
+            if (!controller.signal.aborted && reqGen === outboundGenRef.current) {
+              setReturnRouteSet(returnSet);
+              setReturnRouteError(null);
+            }
+          } catch (err) {
+            if ((err as Error)?.name !== 'AbortError') {
+              setReturnRouteError((err as Error)?.message || 'Retour vernieuwen mislukt.');
+            }
+          }
+        }
+      }
+    } catch (err) {
+      if (reqGen !== outboundGenRef.current) return;
+      setRouteLoading(false);
+      if ((err as Error)?.name === 'AbortError') return;
+      setRouteError((err as Error)?.message || 'Route vernieuwen mislukt.');
+    }
+  }, []);
+
+  useEffect(() => {
+    const tick = () => {
+      if (!isDraftRetentionExceeded(sessionRef.current.createdAt, new Date())) return;
+      clearDraftSession();
+      setSession(createInitialSession());
+      setRouteSet(null);
+      setReturnRouteSet(null);
+    };
+    const id = window.setInterval(tick, 60_000);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, []);
+
   const requestNewRide = () => {
     if (hasSensitiveBookingData(session)) {
       setConfirmResetOpen(true);
@@ -404,7 +484,10 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      <PullToRefresh onBeforeReload={flushDraftSession} />
+      <PullToRefresh
+        hasUnsavedData={hasUnsavedRideData(session)}
+        onSoftRefresh={handleSoftRefresh}
+      />
       <header className="app-topbar" ref={calculatorTopRef}>
         <div className="brand-mark">
           <span className="brand-beacon" aria-hidden="true">
@@ -656,7 +739,7 @@ export default function App() {
                 ] as const
               ).map((v) => {
                 const selected = session.category === v.id;
-                const rates = effectiveSchedule.rates[v.id as VehicleCategory];
+                const rates = effectiveSchedule?.rates[v.id as VehicleCategory];
                 return (
                   <button
                     key={v.id}
@@ -670,9 +753,9 @@ export default function App() {
                       <span className="vehicle-sub">{v.sub}</span>
                     </div>
                     <span className="vehicle-rates-hint">
-                      Start {formatEuroCents(rates.startCents)} ·{' '}
-                      {formatEuroCents(rates.perKmCents)}/km ·{' '}
-                      {formatEuroCents(rates.perMinuteCents)}/min
+                      {rates
+                        ? `Start ${formatEuroCents(rates.startCents)} · ${formatEuroCents(rates.perKmCents)}/km · ${formatEuroCents(rates.perMinuteCents)}/min`
+                        : 'Geen gepubliceerd maximumtarief voor deze datum.'}
                     </span>
                   </button>
                 );
@@ -683,6 +766,25 @@ export default function App() {
           {routeError && (
             <div className="inline-banner is-error" role="alert">
               {routeError}
+            </div>
+          )}
+
+          {!effectiveSchedule && (
+            <div className="inline-banner is-warning" role="status">
+              Geen gepubliceerd maximumtarief voor deze datum.
+            </div>
+          )}
+
+          {passengerIssue && (
+            <div className="inline-banner is-warning" role="status">
+              {passengerIssue} Er wordt geen wettelijk maximum getoond tot de combinatie klopt.
+            </div>
+          )}
+
+          {routeSet?.alternativesIncomplete && !routeLoading && (
+            <div className="inline-banner is-warning" role="status">
+              Niet alle routealternatieven konden worden opgehaald. Beschikbare routes blijven
+              bruikbaar. Bereken opnieuw om het te herproberen.
             </div>
           )}
 
@@ -708,7 +810,7 @@ export default function App() {
               <div className="fare-main-row">
                 <div>
                   <span className="fare-eyebrow">
-                    Indicatie wettelijk maximumtarief ({effectiveSchedule.validFrom.slice(0, 4)})
+                    Indicatie wettelijk maximumtarief ({activeFare.validFrom.slice(0, 4)})
                   </span>
                   <div className="fare-amount">{formatEuroCents(activeFare.totalCents)}</div>
                 </div>
@@ -721,13 +823,13 @@ export default function App() {
                 <div className="metric-box">
                   <span className="metric-label">Afstand</span>
                   <strong className="metric-val">
-                    {formatDistanceNl(activeRoute.distanceMeters)}
+                    {formatDistanceNl(activeFare.billedDistanceMeters)}
                   </strong>
                 </div>
                 <div className="metric-box">
-                  <span className="metric-label">Geschatte rijtijd</span>
+                  <span className="metric-label">Tijd in berekening</span>
                   <strong className="metric-val">
-                    {formatDurationNl(activeRoute.durationSeconds)}
+                    {formatDurationNl(activeFare.billedDurationSeconds)}
                   </strong>
                 </div>
                 <div className="metric-box">
@@ -750,7 +852,7 @@ export default function App() {
                         distanceMeters: opt.distanceMeters,
                         durationSeconds: opt.durationSeconds,
                         category: session.category,
-                        schedule: effectiveSchedule,
+                        schedule: effectiveSchedule!,
                       });
                       const isCurrent = activeRoute.id === opt.id;
                       return (
