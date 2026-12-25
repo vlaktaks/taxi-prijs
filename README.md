@@ -14,7 +14,7 @@ Eén gedeelde React + TypeScript + Vite-codebase verschijnt in twee vormen:
   conceptgegevens op in een eigen WebKitGTK-datamap, zonder Python-server,
   localhost-poort of browserafhankelijkheid.
 
-Huidige release: **v0.1.0** (2026-12-25). De live GitHub Pages-site en het
+Huidige release: **v0.1.1** (2026-12-25). De live GitHub Pages-site en het
 AUR-pakket `taxi-prijs` leveren exact dezelfde vrijgegeven versie.
 
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -60,16 +60,24 @@ AUR-pakket `taxi-prijs` leveren exact dezelfde vrijgegeven versie.
   ritdatum.
 - **Geïntegreerd boekingspaneel (`Maak afspraak`):** inline paneel (`Klant →
   Ritgegevens → Agenda`) met scheiding tussen wettelijke maximum-indicatie en
-  het daadwerkelijk door de chauffeur afgesproken ritbedrag.
+  het daadwerkelijk door de chauffeur afgesproken ritbedrag, directe
+  getalsinvoer voor het daadwerkelijke aantal personen én keuze voor betaalwijze
+  (`Pin`, `Contant`, `Op rekening`, `Tikkie`).
 - **Retourritten:** afzonderlijke datum, ophaaltijd, aanpasbare retouradressen,
   eigen tussenstops, eigen routeberekening, keuze tussen totaalprijs of prijs
   per enkele rit, en twee losse agenda-afspraken (heen- en terugrit).
 - **Google Agenda & `.ics`-export:** werkt zonder OAuth-tokens of API-secrets
   via vooraf ingevulde Google Agenda-templates (`Europe/Amsterdam`, inclusief
-  winter- en zomertijd) plus directe `.ics`-download.
+  winter- en zomertijd, aantal personen en betaalwijze) plus directe
+  `.ics`-download.
+- **Native-achtige iOS & mobiele PWA-ervaring:** geen ongewenste focuszoom of
+  horizontale viewport-overflow op iPhone (alle invoervelden `>= 16 px`,
+  safe-area-insets en krimpveilige containers) plus een vloeiende pull-to-refresh
+  bovenaan het scherm zonder verlies van conceptgegevens.
 - **Veilig conceptbeheer (`Nieuwe rit`):** tijdelijke lokale conceptsessie
-  overleeft verversen en herstarten, verloopt automatisch na 7 dagen en vraagt
-  bevestiging voordat ingevulde klantgegevens worden gewist.
+  overleeft verversen, pull-to-refresh en herstarten, verloopt automatisch na
+  een harde grens van 7 dagen en vraagt bevestiging voordat ingevulde
+  klantgegevens worden gewist.
 
 ---
 
@@ -131,7 +139,7 @@ Controleer het versienummer via de CLI:
 
 ```bash
 src-tauri/target/release/taxi-prijs --version
-# taxi-prijs 0.1.0
+# taxi-prijs 0.1.1
 ```
 
 Desktop-eigenschappen:
@@ -235,6 +243,23 @@ geïntegreerd onder de kaart.
   OpenStreetMap-kaarttegels vereisen een actieve internetverbinding. De app
   meldt dit expliciet en downloadt conform het OSMF-tegelbeleid nooit bulk-kaarten
   op de achtergrond.
+
+---
+
+### Repository-automatisering (CodeRabbit & Dependabot)
+
+- **CodeRabbit (`.coderabbit.yaml`):** geconfigureerd volgens CodeRabbit schema
+  v2 met projectspecifieke instructies voor iOS/PWA-layout, pull-to-refresh,
+  tarief- en tijdzoneberekeningen, Tauri 2-security en AUR-packaging. Op
+  publieke open-sourcerepositories met minder dan 10 GitHub-sterren vereist de
+  gehoste CodeRabbit-app een handmatige trigger (`@coderabbitai review` of het
+  vinkje in de PR-statusreactie). CodeRabbit is adviserend en vervangt nooit de
+  verplichte CI-checks (`build`, `desktop`) of onafhankelijke reviews.
+- **Dependabot (`.github/dependabot.yml`):** controleert wekelijks op maandag
+  (`Europe/Amsterdam`) op updates voor `npm` (`/`), `cargo` (`/src-tauri`) en
+  `github-actions` (`/`). Minor- en patch-updates worden gegroepeerd, major
+  updates verschijnen als afzonderlijke PR's ter beoordeling, en Dependabot-PR's
+  publiceren nooit automatisch een release of GitHub Pages-deployment.
 
 ---
 

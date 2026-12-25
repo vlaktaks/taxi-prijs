@@ -1,6 +1,6 @@
 [package]
 name = "taxi-prijs"
-version = "0.1.0"
+version = "0.1.1"
 description = "Taxi Prijs — Nederlandse taxi-prijscalculator en routeplanner"
 authors = ["J.P. Ramackers"]
 license = "MIT"

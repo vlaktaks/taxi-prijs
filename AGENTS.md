@@ -44,7 +44,25 @@ One shared React + TypeScript + Vite frontend ships as:
     tile or routing endpoints.
 - PWA is hand-rolled (`public/manifest.webmanifest`, `public/sw.js`). Service
   worker caches only same-origin app-shell assets (never bulk-caches external
-  map tiles) and is skipped when `isTauri()` is true.
+  map tiles) and is skipped when `isTauri()` is true. Background updates do not
+  call `skipWaiting()` mid-session; waiting workers activate cleanly via
+  `SKIP_WAITING` on pull-to-refresh or on the next launch.
+- iOS Safari & standalone PWA rules:
+  - Keep rendered `font-size >= 16px` on every editable form control (`input`,
+    `select`, `textarea`, including `.address-input`, `.text-input`, and
+    `.passenger-count-input`) to prevent iOS WebKit automatic focus-zoom and
+    resulting horizontal viewport panning.
+  - Never add `user-scalable=no` or `maximum-scale=1` to the viewport meta tag
+    (preserve accessibility zoom), and never use `100vw` layouts.
+  - Keep `min-width: 0`, `max-width: 100%`, `overflow-wrap: anywhere` on long
+    address/suggestion containers, and `overflow-x: clip` (with `hidden`
+    fallback) on `html, body`.
+  - Mobile pull-to-refresh (`src/components/PullToRefresh.tsx`,
+    `src/lib/pullToRefresh.ts`) runs only in standalone PWAs and iOS WebKit
+    touch contexts (never inside Tauri desktop or desktop browsers), flushes
+    `taxi-prijs:draft:v1` before reloading without resetting `createdAt` (preserving
+    the hard 7-day retention window), and ignores gestures starting on the map,
+    inputs, buttons, or suggestion listboxes.
 
 ## Desktop wrapper (Tauri 2)
 
@@ -133,9 +151,20 @@ footer (`__APP_VERSION__`).
   release artifact itself is defective), and push to AUR until `aur/PKGBUILD`,
   GitHub Release, and GitHub Pages all report the identical `0.y.z` version.
 
-## Branch protection
+## Branch protection and repository automation
 
 - `main` is protected by an active GitHub repository ruleset requiring pull
   requests and required CI status checks (`build`, `desktop`), blocking branch
   deletion and force-pushes. Owner (`vlaktaks`) retains explicit bypass actor
   status, matching `pomodoro-timer`.
+- `.coderabbit.yaml` configures CodeRabbit (schema v2, Dutch review output,
+  path-scoped instructions for React/iOS/PWA, tariffs/calendar/privacy, service
+  worker, Tauri 2, and CI/AUR). On public OSS repositories with fewer than 10
+  GitHub stars, hosted CodeRabbit may post a status comment requiring a manual
+  `@coderabbitai review` trigger rather than running automatically; CodeRabbit
+  is advisory and must not replace required CI checks (`build`, `desktop`) or
+  independent code/security reviews.
+- `.github/dependabot.yml` schedules weekly (`Europe/Amsterdam`) version-update
+  PRs for `npm` (`/`), `cargo` (`/src-tauri`), and `github-actions` (`/`),
+  grouping minor/patch updates while keeping major updates separate and never
+  blocking security updates or auto-deploying releases.

@@ -3,6 +3,7 @@ import {
   amsterdamWallTimeToUtcDate,
   buildCalendarEvent,
   buildIcsFile,
+  parsePassengerCount,
 } from './calendar';
 import type { GeoAddress } from '../types';
 
@@ -41,10 +42,17 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
     );
   });
 
-  it('builds a properly URL-encoded Google Calendar TEMPLATE link without URL injection', () => {
+  it('builds a properly URL-encoded Google Calendar TEMPLATE link with actual passenger count and without URL injection', () => {
+    expect(parsePassengerCount('6')).toBe(6);
+    expect(parsePassengerCount(' 1 ')).toBe(1);
+    expect(parsePassengerCount('0')).toBeNull();
+    expect(parsePassengerCount('abc')).toBeNull();
+
     const ev = buildCalendarEvent({
       firstName: 'Jan & Piet',
       lastName: 'van der Berg\n<script>alert(1)</script>',
+      passengerCount: 6,
+      paymentMethod: 'tikkie',
       pickup,
       destination: dest,
       stops: [
@@ -81,6 +89,8 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
     expect(parsed.searchParams.get('dates')).toBe(
       '20260720T120000Z/20260720T123000Z',
     );
+    expect(parsed.searchParams.get('details')).toContain('Aantal personen: 6 personen');
+    expect(parsed.searchParams.get('details')).toContain('Betaalt via: Tikkie');
     expect(parsed.searchParams.get('details')).toContain('Tussenstop 1:');
     expect(parsed.searchParams.get('details')).toContain('€ 75,00');
   });
@@ -89,6 +99,8 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
     const out = buildCalendarEvent({
       firstName: 'Sanne',
       lastName: 'Jansen',
+      passengerCount: 1,
+      paymentMethod: 'invoice',
       pickup,
       destination: dest,
       stops: [],
@@ -108,6 +120,8 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
     const ret = buildCalendarEvent({
       firstName: 'Sanne',
       lastName: 'Jansen',
+      passengerCount: 1,
+      paymentMethod: 'cash',
       pickup: dest,
       destination: pickup,
       stops: [],
@@ -125,16 +139,22 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
     });
 
     const ics = buildIcsFile([out, ret], new Date('2026-12-25T12:00:00Z'));
+    const unfoldedIcs = ics.replace(/\r\n /g, '');
     expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
-    expect(ics).toContain('(Heenrit)');
-    expect(ics).toContain('(Retour)');
+    expect(unfoldedIcs).toContain('Aantal personen: 1 persoon');
+    expect(unfoldedIcs).toContain('Betaalt via: Op rekening');
+    expect(unfoldedIcs).toContain('Betaalt via: Contant');
+    expect(unfoldedIcs).toContain('(Heenrit)');
+    expect(unfoldedIcs).toContain('(Retour)');
   });
 
   it('folds long multi-byte UTF-8 diacritic and emoji lines within 75 octets without corrupting characters', () => {
     const ev = buildCalendarEvent({
       firstName: 'Renée-Élodie',
       lastName: 'van ’t Hooft-Sørenson 🚕✨',
+      passengerCount: 3,
+      paymentMethod: 'pin',
       pickup: {
         ...pickup,
         label:
