@@ -940,58 +940,59 @@ export default function App() {
           </div>}
         </section>
 
-        <section className="map-and-cta-col" aria-label="Routekaart">
-          <Suspense
-            fallback={
-              <div className="map-skeleton" role="status">
-                Kaartweergave laden…
-              </div>
-            }
-          >
-            <RouteMap
-              pickup={session.pickup}
-              stops={activeStopAddresses}
-              destination={session.destination}
-              routes={!outboundStale && routeSet ? routeSet.options : emptyRoutes}
-              selectedRouteId={activeRoute?.id ?? null}
-              onSelectRoute={handleSelectMapRoute}
-            />
-          </Suspense>
+        <div className="map-and-booking-col">
+          <section aria-label="Routekaart">
+            <Suspense
+              fallback={
+                <div className="map-skeleton" role="status">
+                  Kaartweergave laden…
+                </div>
+              }
+            >
+              <RouteMap
+                pickup={session.pickup}
+                stops={activeStopAddresses}
+                destination={session.destination}
+                routes={!outboundStale && routeSet ? routeSet.options : emptyRoutes}
+                selectedRouteId={activeRoute?.id ?? null}
+                onSelectRoute={handleSelectMapRoute}
+              />
+            </Suspense>
+          </section>
 
-        </section>
-      </main>
-
-      {/* Integrated inline booking panel stays mounted across route edits & draft reloads */}
-      {session.booking.open && (
-        <div ref={bookingWrapRef} className="booking-section-wrap">
-          <BookingPanel
-            rates={rates}
-            pickup={session.pickup}
-            pickupQuery={session.pickupQuery}
-            destination={session.destination}
-            destinationQuery={session.destinationQuery}
-            stops={session.stops}
-            category={session.category}
-            outboundRoute={selectedRouteOption}
-            outboundFare={activeFare}
-            outboundStale={outboundStale}
-            outboundLoading={routeLoading}
-            initialIndicativeAtOpenCents={initialIndicativeAtOpenCents}
-            booking={session.booking}
-            returnRouteSet={returnRouteSet}
-            returnRouteLoading={returnRouteLoading}
-            returnRouteError={returnRouteError}
-            returnRouteStale={returnRouteStale}
-            onUpdateBooking={updateBooking}
-            onRecalculateOutbound={() => void handleCalculateOutbound()}
-            onRecalculateReturn={() => void handleCalculateReturn()}
-            onOpenOutboundEditor={() => {
-              calculatorTopRef.current?.scrollIntoView({ behavior: 'smooth' });
-              document.getElementById('pickup-address')?.focus();
-            }}
-          />
+          {/* Integrated inline booking panel stays mounted across route edits & draft reloads */}
+          {session.booking.open && (
+            <div ref={bookingWrapRef} className="booking-section-wrap">
+              <BookingPanel
+                rates={rates}
+                pickup={session.pickup}
+                pickupQuery={session.pickupQuery}
+                destination={session.destination}
+                destinationQuery={session.destinationQuery}
+                stops={session.stops}
+                category={session.category}
+                outboundRoute={selectedRouteOption}
+                outboundFare={activeFare}
+                outboundStale={outboundStale}
+                outboundLoading={routeLoading}
+                initialIndicativeAtOpenCents={initialIndicativeAtOpenCents}
+                booking={session.booking}
+                returnRouteSet={returnRouteSet}
+                returnRouteLoading={returnRouteLoading}
+                returnRouteError={returnRouteError}
+                returnRouteStale={returnRouteStale}
+                onUpdateBooking={updateBooking}
+                onRecalculateOutbound={() => void handleCalculateOutbound()}
+                onRecalculateReturn={() => void handleCalculateReturn()}
+                onOpenOutboundEditor={() => {
+                  calculatorTopRef.current?.scrollIntoView({ behavior: 'smooth' });
+                  document.getElementById('pickup-address')?.focus();
+                }}
+              />
+            </div>
+          )}
         </div>
-      )}
+      </main>
 
       <footer className="app-footer">
         <span>Taxi Prijs</span>

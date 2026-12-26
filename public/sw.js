@@ -70,7 +70,7 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         try {
           const response = await fetch(new Request(event.request, { cache: 'no-cache' }));
-          if (response.ok) {
+          if (response.ok && response.url === self.registration.scope) {
             const cache = await caches.open(CACHE);
             await cache.put('./', response.clone());
           }
@@ -85,6 +85,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Only serve known shell files; never persist arbitrary URLs or query strings.
+  if (!PRECACHE_URLS.some(path => new URL(path, self.registration.scope).href === reqUrl.href)) return;
   event.respondWith(
     (async () => {
       const appCache = await caches.open(CACHE);

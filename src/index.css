@@ -820,11 +820,11 @@ a:focus-visible {
   text-underline-offset: 2px;
 }
 
-/* --- Map & CTA Column --- */
-.map-and-cta-col {
+/* --- Map & Booking Column --- */
+.map-and-booking-col {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
+  gap: inherit;
   min-width: 0;
 }
 
@@ -1463,6 +1463,16 @@ body:has(dialog[open]) { overflow-y: hidden; }
 }
 .app-footer .icon-button { width: 24px; height: 24px; font-size: 1rem; }
 .customer-phone { grid-column: -2 / -1; }
+@media (min-width: 960px) {
+  .customer-phone { grid-column: 1 / -1; }
+  .booking-panel { container-type: inline-size; }
+
+  @container (max-width: 26rem) {
+    .two-col-grid:has(> .customer-phone) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
 .fare-readout, .booking-section-wrap, dialog { overflow-wrap: anywhere; }
 dialog, .install-banner {
   color: var(--text);
@@ -1475,6 +1485,19 @@ dialog, .install-banner {
 }
 .install-banner { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 .install-banner div { flex: 1 1 180px; }
+.install-steps { padding-left: 1.4rem; }
+.install-steps li { margin-block: .75rem; }
+.install-steps svg {
+  width: 1.3rem;
+  height: 1.3rem;
+  vertical-align: middle;
+  margin-right: .4rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 dialog { width: min(30rem, 94%); max-height: 90dvh; overflow: auto; overscroll-behavior: contain; }
 dialog::backdrop { background: rgba(0,0,0,.58); }
 dialog h2, dialog h3 { margin: .5rem 0; }

@@ -5,7 +5,7 @@ const url = 'http://127.0.0.1:4173/';
 
 async function verify(browser) {
   for (const mode of ['ios', 'tauri', 'standalone']) {
-    const ios = await browser.newPage({ userAgent: 'iPhone AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' });
+    const ios = await browser.newPage({ hasTouch: true, userAgent: 'iPhone AppleWebKit/605.1.15 Version/18.0 Mobile Safari/604.1' });
     await ios.addInitScript(mode => {
       if (mode === 'tauri') window.isTauri = true;
       if (mode === 'standalone') Object.defineProperty(navigator, 'standalone', { value: true });
@@ -14,7 +14,9 @@ async function verify(browser) {
     await ios.goto(url);
     await ios.waitForSelector('.vehicle-card');
     if (mode === 'ios') {
+      await ios.getByRole('button', { name: 'Installeren' }).click();
       await ios.getByText(/Zet op beginscherm/).waitFor();
+      await ios.getByText('Begrepen').click();
       await ios.getByLabel('Installatiemelding sluiten').click();
       await ios.reload();
       await ios.waitForSelector('.vehicle-card');
@@ -140,6 +142,18 @@ async function verify(browser) {
   await page.fill('#agreed-price-input', '45,00');
   await button('Retour').click();
   await page.locator('.return-metrics').waitFor();
+  for (const width of [960, 1280, 3440]) {
+    await page.setViewportSize({ width, height: 1440 });
+    const map = await page.locator('.map-shell').boundingBox();
+    const panel = await page.locator('.booking-panel').boundingBox();
+    assert.equal(panel.x, map.x);
+    assert.equal(panel.width, map.width);
+    assert.equal(panel.y - map.y - map.height, 20);
+    const phone = await page.locator('#customer-phone').boundingBox();
+    const grid = await page.locator('.two-col-grid:has(.customer-phone)').boundingBox();
+    assert.equal(phone.width, grid.width);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
   const before = requests;
   await button('Instellingen').click();
   await page.locator('input[type=radio]').last().check();
@@ -156,6 +170,10 @@ async function verify(browser) {
   await button('Concept wissen & nieuwe rit').click();
   assert.equal(await pickup.inputValue(), '');
   await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  assert(await page.evaluate(async () => {
+    await fetch('./icon.svg?test=uncached');
+    return !(await caches.match('./icon.svg?test=uncached'));
+  }));
   await page.context().setOffline(true);
   await page.reload();
   await pickup.waitFor();
