@@ -22,10 +22,10 @@ One shared React + TypeScript + Vite frontend ships as:
 - Vite + React + TypeScript. No server-side framework.
 - UI language: strictly Dutch (`nl`). Code, comments, commit messages, release
   notes and repository documentation: English.
-- Persistence: only a temporary local draft session in `localStorage`
+- Persistence: web and PWA rides stay in memory. Only Tauri stores a temporary local draft in `localStorage`
   (`taxi-prijs:draft:v1`, auto-expiring after 7 days, explicitly erasable via
   `Nieuwe rit`). Never build a permanent customer database or unrequested ride
-  history.
+  history. Separate `taxi-prijs:` keys may store theme, rates and installation dismissal only.
 - CSS without frameworks. Vendored fonts (`Plus Jakarta Sans` variable and
   `JetBrains Mono` 400/700, SIL OFL 1.1) live under `src/fonts/`.
 - Map rendering: `leaflet` (lazy-loaded via `React.lazy`) using standard
@@ -59,9 +59,8 @@ One shared React + TypeScript + Vite frontend ships as:
     fallback) on `html, body`.
   - Mobile pull-to-refresh (`src/components/PullToRefresh.tsx`,
     `src/lib/pullToRefresh.ts`) runs only in standalone PWAs and iOS WebKit
-    touch contexts (never inside Tauri desktop or desktop browsers), flushes
-    `taxi-prijs:draft:v1` before reloading without resetting `createdAt` (preserving
-    the hard 7-day retention window), and ignores gestures starting on the map,
+    touch contexts (never inside Tauri desktop or desktop browsers), refreshes
+    routes in memory, and ignores gestures in dialogs or starting on the map,
     inputs, buttons, or suggestion listboxes.
 
 ## Desktop wrapper (Tauri 2)
@@ -81,6 +80,7 @@ One shared React + TypeScript + Vite frontend ships as:
   - `tauri-plugin-single-instance` (focus existing `main` window),
   - `tauri-plugin-opener` (`opener:allow-open-url` strictly allowlisted to
     `https://github.com/vlaktaks/taxi-prijs`,
+    `https://github.com/vlaktaks/taxi-prijs/issues`,
     `https://calendar.google.com/calendar/render?*`,
     `https://www.openstreetmap.org/copyright`,
     `https://www.openstreetmap.org/fixthemap`, and the official Rijksoverheid
