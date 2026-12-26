@@ -48,6 +48,7 @@ describe('draft session storage & external URL allowlist', () => {
     const session = createInitialSession(now);
     session.booking.firstName = 'Kees';
     session.booking.lastName = 'Bakker';
+    session.booking.phone = '+31 6 00000000';
     session.booking.agreedPriceInput = '65,00';
     session.booking.agreedPriceTouched = true;
 
@@ -56,8 +57,24 @@ describe('draft session storage & external URL allowlist', () => {
 
     const restored = loadIsolatedDraft(new Date('2026-12-25T16:00:00Z'));
     expect(restored.booking.firstName).toBe('Kees');
+    expect(restored.booking.phone).toBe('+31 6 00000000');
     expect(restored.booking.agreedPriceInput).toBe('65,00');
     expect(restored.booking.agreedPriceTouched).toBe(true);
+  });
+
+  it('restores a pre-phone draft and expires a phone at exactly seven days', () => {
+    const now = new Date('2026-03-04T12:00:00Z');
+    const session = createInitialSession(now);
+    session.booking.firstName = 'Test';
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(session, (key, value) => key === 'phone' ? undefined : value));
+    const old = loadIsolatedDraft(now);
+    expect(old.booking.firstName).toBe('Test');
+    expect(old.booking.phone).toBe('');
+    old.booking.phone = '06 00000000';
+    saveIsolatedDraft(old, now);
+    expect(loadIsolatedDraft(new Date(+now + DRAFT_MAX_AGE_MS)).booking.phone).toBe('');
+    localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify({ ...old, createdAt: '2026-02-31T12:00:00Z' }));
+    expect(loadIsolatedDraft(now).booking.phone).toBe('');
   });
 
   it('expires drafts older than the hard 7-day creation retention limit even if re-saved later', () => {
@@ -118,6 +135,7 @@ describe('draft session storage & external URL allowlist', () => {
     localStorage.setItem(DRAFT_STORAGE_KEY, '{"version":1,"booking":{"firstName":"Geheim"}}');
     const session = createInitialSession(new Date('2026-12-25T12:00:00Z'));
     session.booking.firstName = 'Geheim';
+    session.booking.phone = '06 00000000';
     saveDraftSession(session);
     expect(localStorage.getItem(DRAFT_STORAGE_KEY)).toBeNull();
     expect(loadDraftSession().booking.firstName).toBe('');
@@ -128,6 +146,8 @@ describe('draft session storage & external URL allowlist', () => {
 
   it('enforces strict external URL opener allowlist (exact paths & action=TEMPLATE)', () => {
     expect(isAllowedExternalUrl('https://github.com/vlaktaks/taxi-prijs')).toBe(true);
+    expect(isAllowedExternalUrl('https://github.com/vlaktaks/taxi-prijs/issues')).toBe(true);
+    expect(isAllowedExternalUrl('https://github.com/vlaktaks/taxi-prijs/issues/new')).toBe(false);
     expect(
       isAllowedExternalUrl(
         'https://calendar.google.com/calendar/render?action=TEMPLATE&text=Taxirit',

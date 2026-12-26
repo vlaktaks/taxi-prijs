@@ -3,6 +3,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -49,12 +50,32 @@ import { openExternalUrl } from './lib/external';
 import AddressInput from './components/AddressInput';
 import BookingPanel from './components/BookingPanel';
 import PullToRefresh from './components/PullToRefresh';
+import Preferences from './components/Preferences';
+import LocationButton from './components/LocationButton';
+import InstallBanner from './components/InstallBanner';
+import Maximum from './components/Maximum';
+import { customSchedule, readRates, readTheme, themeKey } from './lib/preferences';
 
 const RouteMap = lazy(() => import('./components/RouteMap'));
+const emptyRoutes: CalculatedRouteOption[] = [];
 
 const GITHUB_URL = 'https://github.com/vlaktaks/taxi-prijs';
 
 export default function App() {
+  const [panel, setPanel] = useState<'settings' | 'info' | null>(null);
+  const [rates, setRates] = useState(readRates);
+  const [theme, setTheme] = useState(readTheme);
+  const [approximate, setApproximate] = useState<GeoAddress | null>(null);
+  const themeLabel = theme === 'dark' ? 'Licht thema inschakelen' : 'Donker thema inschakelen';
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0b0c0e' : '#f2f4f7');
+  }, [theme]);
+  function toggleTheme() {
+    const next = theme === 'dark' ? 'light' : 'dark';
+    setTheme(next);
+    try { localStorage.setItem(themeKey, next); } catch { /* Session only. */ }
+  }
   const [session, setSession] = useState<AppDraftSession>(() => loadDraftSession());
   const [routeSet, setRouteSet] = useState<RouteSet | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -124,7 +145,7 @@ export default function App() {
     : null;
 
   // Use booking date when booking panel is open so 2026 vs 2027 official tariffs match ride date
-  const effectiveSchedule = useMemo(
+  const official = useMemo(
     () =>
       selectTariffSchedule(
         session.booking.open ? session.booking.outboundDate : undefined,
@@ -132,6 +153,7 @@ export default function App() {
     [session.booking.open, session.booking.outboundDate],
   );
 
+  const effectiveSchedule = useMemo(() => rates ? customSchedule(rates) : official, [rates, official]);
   const passengerIssue = useMemo(() => {
     const count = Number(session.booking.passengerCountInput);
     if (!session.booking.passengerCountInput.trim()) return null;
@@ -368,6 +390,7 @@ export default function App() {
     setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : true);
     if (isDraftRetentionExceeded(sessionRef.current.createdAt, new Date())) {
       clearDraftSession();
+      setApproximate(null);
       setSession(createInitialSession());
       setRouteSet(null);
       setReturnRouteSet(null);
@@ -439,12 +462,14 @@ export default function App() {
   const requestNewRide = () => {
     if (hasSensitiveBookingData(session)) {
       setConfirmResetOpen(true);
+      calculatorTopRef.current?.scrollIntoView({ block: 'start' });
       return;
     }
     performFullReset();
   };
 
   const performFullReset = () => {
+    setApproximate(null);
     outboundGenRef.current += 1;
     returnGenRef.current += 1;
     outboundAbortRef.current?.abort();
@@ -475,6 +500,7 @@ export default function App() {
   );
 
   const hasAnyDraftInput = Boolean(
+    session.booking.open ||
     session.pickupQuery ||
       session.destinationQuery ||
       session.stops.length > 0 ||
@@ -509,22 +535,23 @@ export default function App() {
         </div>
 
         <div className="topbar-right">
-          {!isOnline && (
-            <span className="offline-pill" role="status">
-              Offline modus
-            </span>
-          )}
-          {hasAnyDraftInput && (
-            <button
-              type="button"
-              className="btn-ghost btn-compact"
-              onClick={requestNewRide}
-            >
-              Nieuwe rit
-            </button>
-          )}
+          <button className="icon-button" title={themeLabel} aria-label={themeLabel} onClick={toggleTheme}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              {theme === 'dark' ? <path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/> :
+                <><circle cx="12" cy="12" r="4"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4M4 4l3 3m10 10 3 3M4 20l3-3M17 7l3-3"/></>}
+            </svg>
+          </button>
+          <button className="icon-button" title="Instellingen" aria-label="Instellingen" onClick={() => setPanel('settings')}>
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <circle cx="12" cy="12" r="3.3"/><path d="M10 2h4l.7 2.7 2.1 1.2 2.7-.7 2 3.5-2 2v2.6l2 2-2 3.5-2.7-.7-2.1 1.2L14 22h-4l-.7-2.7-2.1-1.2-2.7.7-2-3.5 2-2v-2.6l-2-2 2-3.5 2.7.7 2.1-1.2Z"/>
+            </svg>
+          </button>
         </div>
       </header>
+      {!isOnline && <span className="offline-pill" role="status">Offline modus</span>}
+      <InstallBanner />
+      {panel && <Preferences info={panel === 'info'} rates={rates} official={official?.rates}
+        save={setRates} close={() => setPanel(null)} />}
 
       {confirmResetOpen && (
         <div className="reset-confirm-strip" role="alertdialog" aria-label="Nieuwe rit bevestigen">
@@ -577,15 +604,21 @@ export default function App() {
                 />
               </div>
 
+              <LocationButton key={JSON.stringify([session.booking.outboundEventId, session.pickupQuery, session.pickup?.id])}
+                onAddress={address => {
+                  setApproximate(address);
+                  setSession(s => ({ ...s, pickup: address, pickupQuery: address.label }));
+                }} />
               <button
                 type="button"
                 className="swap-btn"
                 onClick={swapPickupAndDestination}
-                aria-label="Ophaaladres en bestemming omwisselen"
-                title="Wissel ophalen en bestemming"
+                aria-label="Wissel ophaal- en bestemmingsadres om"
+                title="Wissel ophaal- en bestemmingsadres om"
               >
                 ⇅
               </button>
+              {approximate && session.pickup === approximate && <span role="status" className="location-note">Adres bij benadering via PDOK. Controleer het huisnummer.</span>}
             </div>
 
             {session.stops.length > 0 && (
@@ -748,13 +781,17 @@ export default function App() {
                     aria-pressed={selected}
                     onClick={() => setSession((s) => ({ ...s, category: v.id }))}
                   >
-                    <div className="vehicle-card-top">
+                    <span className="vehicle-card-top">
                       <span className="vehicle-title">{v.title}</span>
                       <span className="vehicle-sub">{v.sub}</span>
-                    </div>
+                    </span>
                     <span className="vehicle-rates-hint">
                       {rates
-                        ? `Start ${formatEuroCents(rates.startCents)} · ${formatEuroCents(rates.perKmCents)}/km · ${formatEuroCents(rates.perMinuteCents)}/min`
+                        ? <>
+                            <span>Start {formatEuroCents(rates.startCents)}</span>
+                            <span>{formatEuroCents(rates.perKmCents)}/km</span>
+                            <span>{formatEuroCents(rates.perMinuteCents)}/min</span>
+                          </>
                         : 'Geen gepubliceerd maximumtarief voor deze datum.'}
                     </span>
                   </button>
@@ -769,15 +806,10 @@ export default function App() {
             </div>
           )}
 
-          {!effectiveSchedule && (
-            <div className="inline-banner is-warning" role="status">
-              Geen gepubliceerd maximumtarief voor deze datum.
-            </div>
-          )}
 
           {passengerIssue && (
             <div className="inline-banner is-warning" role="status">
-              {passengerIssue} Er wordt geen wettelijk maximum getoond tot de combinatie klopt.
+              {passengerIssue} Er wordt geen indicatie getoond tot de combinatie klopt.
             </div>
           )}
 
@@ -804,13 +836,16 @@ export default function App() {
             {routeLoading ? 'Route en ritprijs berekenen…' : 'Bereken ritprijs'}
           </button>
 
+          <p className="rate-note">{rates ? '* Gebaseerd op je zelf ingestelde tarieven.' :
+            official ? '* Gebaseerd op de door de overheid vastgestelde maximumtarieven.' :
+            'Geen gepubliceerd maximumtarief voor deze datum.'}</p>
           {/* Calculated Fare Result Readout */}
           {activeRoute && activeFare && !outboundStale && (
             <div className="fare-readout" aria-live="polite">
               <div className="fare-main-row">
                 <div>
                   <span className="fare-eyebrow">
-                    Indicatie wettelijk maximumtarief ({activeFare.validFrom.slice(0, 4)})
+                    {rates ? 'Indicatie eigen tarieven' : `Indicatie maximumtarief (${activeFare.validFrom.slice(0, 4)})`}
                   </span>
                   <div className="fare-amount">{formatEuroCents(activeFare.totalCents)}</div>
                 </div>
@@ -819,6 +854,7 @@ export default function App() {
                 </span>
               </div>
 
+              <Maximum fare={activeFare} official={official} />
               <div className="fare-metrics-row">
                 <div className="metric-box">
                   <span className="metric-label">Afstand</span>
@@ -884,23 +920,26 @@ export default function App() {
               )}
 
               <p className="tariff-nuance">
-                Schatting op basis van de{' '}
+                Schatting op basis van {rates ? 'je eigen tarieven' : <>de{' '}
                 <a
                   href={OFFICIAL_SOURCE_URL}
                   onClick={handleExternalLink(OFFICIAL_SOURCE_URL)}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  wettelijke maximumtarieven (Rijksoverheid)
-                </a>
-                ; geen bindende offerte. Verkeer kan de rijtijd beïnvloeden en een vaste
+                  door de overheid vastgestelde maximumtarieven (Rijksoverheid)
+                </a></>}; geen bindende offerte. Verkeer kan de rijtijd beïnvloeden en een vooraf
                 afgesproken ritprijs kan afwijken.
               </p>
             </div>
           )}
+          {hasAnyDraftInput && <div className="make-booking-cta">
+            <button className="btn-ghost btn-compact" onClick={requestNewRide}>Nieuwe rit</button>
+            {activeRoute && activeFare && !outboundStale && !session.booking.open &&
+              <button className="btn-primary btn-make-booking" onClick={openBookingPanel}>Maak afspraak</button>}
+          </div>}
         </section>
 
-        {/* Right / Secondary column: Map + "Maak afspraak" action */}
         <section className="map-and-cta-col" aria-label="Routekaart">
           <Suspense
             fallback={
@@ -913,23 +952,12 @@ export default function App() {
               pickup={session.pickup}
               stops={activeStopAddresses}
               destination={session.destination}
-              routes={!outboundStale && routeSet ? routeSet.options : []}
+              routes={!outboundStale && routeSet ? routeSet.options : emptyRoutes}
               selectedRouteId={activeRoute?.id ?? null}
               onSelectRoute={handleSelectMapRoute}
             />
           </Suspense>
 
-          {activeRoute && activeFare && !outboundStale && !session.booking.open && (
-            <div className="make-booking-cta">
-              <button
-                type="button"
-                className="btn-primary btn-make-booking"
-                onClick={openBookingPanel}
-              >
-                Maak afspraak
-              </button>
-            </div>
-          )}
         </section>
       </main>
 
@@ -937,6 +965,7 @@ export default function App() {
       {session.booking.open && (
         <div ref={bookingWrapRef} className="booking-section-wrap">
           <BookingPanel
+            rates={rates}
             pickup={session.pickup}
             pickupQuery={session.pickupQuery}
             destination={session.destination}
@@ -978,6 +1007,8 @@ export default function App() {
         >
           GitHub
         </a>
+        <span aria-hidden="true">·</span>
+        <button className="icon-button" title="Over Taxi Prijs" aria-label="Over Taxi Prijs" onClick={() => setPanel('info')}>ⓘ</button>
       </footer>
     </div>
   );

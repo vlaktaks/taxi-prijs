@@ -60,7 +60,7 @@ export default function PullToRefresh({ hasUnsavedData, onSoftRefresh }: PullToR
           y: touch?.clientY ?? 0,
           scrollTop: readScrollTop(),
           pointerCount: e.touches.length,
-          conflicting: isConflictingPullTarget(inspectDomPullTarget(e.target)),
+          conflicting: Boolean(document.querySelector('dialog[open]')) || isConflictingPullTarget(inspectDomPullTarget(e.target)),
           zoomed: (window.visualViewport?.scale ?? 1) > 1.01,
         }),
       );

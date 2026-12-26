@@ -46,7 +46,7 @@ export const OFFICIAL_TARIFF_SCHEDULES: readonly TariffSchedule[] = [
     validFrom: '2026-01-01',
     validUntil: '2026-12-31',
     sourceUrl: OFFICIAL_SOURCE_URL,
-    sourceLabel: 'Wettelijke maximumtarieven 2026 (Rijksoverheid)',
+    sourceLabel: 'Door de overheid vastgestelde maximumtarieven 2026 (Rijksoverheid)',
     verifiedAt: '2026-12-25',
     rates: {
       car: {
@@ -66,7 +66,7 @@ export const OFFICIAL_TARIFF_SCHEDULES: readonly TariffSchedule[] = [
     validFrom: '2027-01-01',
     validUntil: '2027-12-31',
     sourceUrl: OFFICIAL_SOURCE_URL,
-    sourceLabel: 'Wettelijke maximumtarieven 2027 (Rijksoverheid)',
+    sourceLabel: 'Door de overheid vastgestelde maximumtarieven 2027 (Rijksoverheid)',
     verifiedAt: '2026-12-25',
     rates: {
       car: {
@@ -157,7 +157,7 @@ export function calculateFare(params: {
     throw new Error('Ongeldige reisduur voor tariefberekening.');
   }
 
-  const custom = customRates?.[category];
+  const custom = customRates?.[category] ?? (schedule.isCustom ? schedule.rates[category] : undefined);
   const activeRates = custom ?? schedule.rates[category];
   const isCustom = Boolean(custom);
 

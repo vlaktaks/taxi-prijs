@@ -3,6 +3,8 @@ import {
   amsterdamWallTimeToUtcDate,
   buildCalendarEvent,
   buildIcsFile,
+  calendarEventFingerprint,
+  nextExportSequence,
   formatDurationNl,
   inspectAmsterdamWallTime,
   parsePassengerCount,
@@ -67,6 +69,7 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
 
     const ev = build({
       firstName: 'Jan & Piet',
+      phone: '+31 6 00000000',
       lastName: 'van der Berg\n<script>alert(1)</script>',
       passengerCount: 6,
       paymentMethod: 'tikkie',
@@ -99,6 +102,7 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
     expect(ev.endUtcCompact).toBe('20260720T123000Z');
 
     const parsed = new URL(ev.googleCalendarUrl);
+    expect(parsed.searchParams.get('details')).toContain('Telefoon: +31 6 00000000');
     expect(parsed.origin).toBe('https://calendar.google.com');
     expect(parsed.pathname).toBe('/calendar/render');
     expect(parsed.searchParams.get('action')).toBe('TEMPLATE');
@@ -114,6 +118,8 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
 
   it('generates separate outbound and return events in a valid RFC 5545 .ics export', () => {
     const out = build({
+      phone: '0031 6 00000000',
+      custom: true,
       firstName: 'Sanne',
       lastName: 'Jansen',
       passengerCount: 1,
@@ -135,6 +141,8 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
     });
 
     const ret = build({
+      phone: '0031 6 00000000',
+      custom: true,
       firstName: 'Sanne',
       lastName: 'Jansen',
       passengerCount: 1,
@@ -157,6 +165,9 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
 
     const ics = buildIcsFile([out, ret], new Date('2026-12-25T12:00:00Z'));
     const unfoldedIcs = ics.replace(/\r\n /g, '');
+    expect(unfoldedIcs.match(/Telefoon: 0031 6 00000000/g)).toHaveLength(2);
+    expect(unfoldedIcs.match(/Indicatie eigen tarieven/g)).toHaveLength(2);
+    expect(new URL(ret.googleCalendarUrl).searchParams.get('details')).toContain('Telefoon: 0031 6 00000000');
     expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);
     expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
     expect(unfoldedIcs).toContain('Aantal personen: 1 persoon');
@@ -191,6 +202,10 @@ describe('Google Calendar & Europe/Amsterdam timezone formatting', () => {
       routeSummary: 'Snelste route',
     };
     const first = build(base);
+    const withPhone = build({ ...base, phone: '06 00000000' });
+    expect(withPhone.uid).toBe(first.uid);
+    expect(first.details).not.toContain('Telefoon:');
+    expect(nextExportSequence(calendarEventFingerprint(first), calendarEventFingerprint(withPhone), 1)).toBe(2);
     const repriced = build({ ...base, agreedCents: 12000 });
     const renamed = build({ ...base, firstName: 'Sanneke' });
     const retimed = build({ ...base, timeHm: '09:15' });

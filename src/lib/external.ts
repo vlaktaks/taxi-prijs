@@ -2,6 +2,7 @@ import { invoke, isTauri } from '@tauri-apps/api/core';
 
 const EXACT_ALLOWED_URLS = new Set([
   'https://github.com/vlaktaks/taxi-prijs',
+  'https://github.com/vlaktaks/taxi-prijs/issues',
   'https://www.openstreetmap.org/copyright',
   'https://www.openstreetmap.org/fixthemap',
   'https://www.rijksoverheid.nl/documenten/vraag-en-antwoord/taxi/wat-zijn-de-kosten-voor-een-taxi',
