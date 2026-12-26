@@ -3,6 +3,7 @@
   "short_name": "Taxi Prijs",
   "description": "Nederlandse taxi-prijscalculator met routeplanner en Google Agenda-integratie",
   "lang": "nl-NL",
+  "id": "/",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -5,6 +5,21 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.2.1 (unreleased)
+
+### Changed
+
+- Prepare the web app for https://ritradar24.nl/. Reinstall the PWA and
+  re-enter local preferences on the new origin. Desktop storage is unchanged.
+- Limit service worker caching to known shell assets and the root document.
+
+### Fixed
+
+- Place the desktop appointment form directly below the map and let the phone
+  field span the full customer section.
+- Use the browser's installation prompt when available and provide manual
+  installation steps in iOS browsers without showing them in Tauri or standalone.
+
 ## 0.2.0
 
 ### Added

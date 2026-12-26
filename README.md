@@ -14,23 +14,23 @@ Eén gedeelde React + TypeScript + Vite-codebase verschijnt in twee vormen:
   conceptgegevens op in een eigen WebKitGTK-datamap, zonder Python-server,
   localhost-poort of browserafhankelijkheid.
 
-Broncode: **v0.2.0**. Zie [GitHub Releases](https://github.com/vlaktaks/taxi-prijs/releases/latest)
+Broncode: **v0.2.1**. Zie [GitHub Releases](https://github.com/vlaktaks/taxi-prijs/releases/latest)
 voor de laatst gepubliceerde versie.
 
 [![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/vlaktaks/taxi-prijs/actions/workflows/ci.yml/badge.svg)](https://github.com/vlaktaks/taxi-prijs/actions/workflows/ci.yml)
-[![Live site](https://img.shields.io/badge/live-github%20pages-f5c400.svg)](https://vlaktaks.github.io/taxi-prijs/)
+[![Website](https://img.shields.io/badge/web-ritradar24.nl-f5c400.svg)](https://ritradar24.nl/)
 [![AUR](https://img.shields.io/aur/version/taxi-prijs?color=1793d1&label=AUR)](https://aur.archlinux.org/packages/taxi-prijs)
 
 ---
 
 ### Screenshots
 
-#### Desktop · Tauri 2 op Omarchy (uitsnede, schaal 1,25)
+#### Desktop · Chromium (1440 CSS-pixels, schaal 1,25)
 
 <p>
-  <img src="docs/screenshots/desktop.png" alt="Tauri, donker thema" width="48%" />
-  <img src="docs/screenshots/desktop-light.png" alt="Tauri, licht thema" width="48%" />
+  <img src="docs/screenshots/desktop.png" alt="Desktop, donker thema" width="48%" />
+  <img src="docs/screenshots/desktop-light.png" alt="Desktop, licht thema" width="48%" />
 </p>
 
 #### Mobiel · geëmuleerde Chromium-viewport (390 CSS-pixels)
@@ -94,10 +94,7 @@ voor de laatst gepubliceerde versie.
   volledige herlaadactie vraagt bevestiging als er nog ritgegevens openstaan.
 - **Veilig conceptbeheer (`Nieuwe rit`):** de desktopapp bewaart een tijdelijk
   concept in de eigen WebKit-datamap, maximaal 7 dagen vanaf creatie. De
-  website op GitHub Pages bewaart geen klant- of ritgegevens, omdat die origin
-  met andere sites gedeeld wordt. Een eigen domein is de enige latere manier
-  om geïsoleerde PWA-opslag te krijgen; dat wordt niet zonder toestemming
-  geregistreerd.
+  website en PWA houden klant- en ritgegevens uitsluitend in het geheugen.
 
 ---
 
@@ -105,10 +102,19 @@ voor de laatst gepubliceerde versie.
 
 Open direct in de browser of installeer als standalone PWA op telefoon en desktop:
 
-**https://vlaktaks.github.io/taxi-prijs/**
+**https://ritradar24.nl/**
 
-Kies `Installeren` als de browser installatie aanbiedt. Op iOS gebruik je
-het deelmenu → `Zet op beginscherm`. De app toont geen installatiebanner
+Stap je over van `https://vlaktaks.github.io/taxi-prijs/`? Noteer eerst je
+eigen tarieven. De oude installatie en serviceworker kunnen de oude versie
+blijven openen. Installeer de PWA zo nodig opnieuw via het nieuwe domein en
+controleer de nieuwe installatie voordat je de oude verwijdert. Tarieven,
+thema en installatievoorkeuren blijven per domein gescheiden. Stel ze opnieuw
+in op het nieuwe domein. De desktopapp behoudt zijn eigen opslag.
+
+Kies `Installeren` als de browser installatie aanbiedt. In browsers op iPhone
+en iPad opent die knop instructies: kies `Deel` → `Zet op beginscherm`,
+schakel indien beschikbaar `Open als webapp` in en tik op `Voeg toe`.
+Ontbreekt deze optie, open de site dan in Safari. De app toont geen installatiebanner
 in Tauri of in de geopende standalone PWA. Sluiten onderdrukt de melding
 30 dagen als lokale opslag beschikbaar is.
 
@@ -164,7 +170,7 @@ Controleer het versienummer via de CLI:
 
 ```bash
 src-tauri/target/release/taxi-prijs --version
-# taxi-prijs 0.2.0
+# taxi-prijs 0.2.1
 ```
 
 Desktop-eigenschappen:
@@ -327,6 +333,14 @@ npm run tauri build -- --no-bundle
 ---
 
 ### Releaseprocedure
+
+Controleer bij de domeinovergang na goedkeuring van de release de DNS-records
+en de productiebuild. Stel bij **Settings → Pages** `ritradar24.nl` in met
+GitHub Actions als bron. Controleer het certificaat voor beide hostnamen vóór
+het afdwingen van HTTPS. Test ook `www` en de oude URL. Bij uitval: verwijder
+het aangepaste domein in Pages, controleer de oude project-URL en voer zo
+nodig de laatste geslaagde releaseworkflow opnieuw uit. Laat het verificatie-TXT
+staan. Wijzig DNS uitsluitend met toestemming.
 
 Merges naar `main` draaien uitsluitend CI (`build` en `desktop`) en publiceren
 niets. Bij een expliciet geautoriseerde release:
