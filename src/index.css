@@ -206,7 +206,7 @@ body {
 
 .pickup-dest-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 0.5rem;
   align-items: end;
 }
@@ -299,7 +299,7 @@ body {
 }
 
 .dot-destination {
-  background: var(--yellow);
+  background: #f5c400;
   color: #0b0c0e;
 }
 
@@ -463,6 +463,7 @@ body {
 
 /* --- Vehicle Selector --- */
 .vehicle-fieldset {
+  min-width: 0;
   margin: 0;
   padding: 0;
   border: none;
@@ -472,18 +473,22 @@ body {
 }
 
 .vehicle-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
   gap: 0.6rem;
 }
 
 @media (max-width: 370px) {
   .vehicle-grid {
-    grid-template-columns: minmax(0, 1fr);
+    flex-direction: column;
   }
 }
 
 .vehicle-card {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  appearance: none;
+  overflow-wrap: anywhere;
   text-align: left;
   background: var(--surface-input);
   border: 1px solid var(--line);
@@ -494,7 +499,8 @@ body {
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  align-items: stretch;
+  line-height: 1.45;
   min-height: 68px;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
@@ -509,11 +515,7 @@ body {
 }
 
 .vehicle-card-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.35rem;
-  flex-wrap: wrap;
+  display: block;
 }
 
 .vehicle-title {
@@ -526,15 +528,23 @@ body {
 }
 
 .vehicle-sub {
+  display: block;
+  margin-top: 0.25rem;
   font-size: 0.78rem;
   color: var(--muted);
 }
 
 .vehicle-rates-hint {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.5rem;
+  margin-top: 0.3rem;
   font-family: var(--mono);
   font-size: 0.7rem;
   color: var(--muted);
 }
+
+.vehicle-rates-hint > span { min-width: 0; }
 
 /* --- Buttons --- */
 .btn-primary,
@@ -557,7 +567,7 @@ body {
 }
 
 .btn-primary {
-  background: var(--yellow);
+  background: #f5c400;
   color: #0b0c0e;
 }
 
@@ -915,10 +925,18 @@ a:focus-visible {
 
 .make-booking-cta {
   display: flex;
+  gap: 0.6rem;
+  align-items: stretch;
+}
+
+.make-booking-cta .btn-ghost {
+  flex: 1 0 auto;
+  height: auto;
 }
 
 .btn-make-booking {
-  width: 100%;
+  flex: 2 1 auto;
+  padding-inline: 0.5rem;
   min-height: 52px;
   font-size: 1.02rem;
   box-shadow: 0 8px 22px rgba(245, 196, 0, 0.18);
@@ -1075,7 +1093,7 @@ input[type='time'].text-input {
 }
 
 .seg-btn.is-active {
-  background: var(--yellow);
+  background: #f5c400;
   color: #0b0c0e;
 }
 
@@ -1399,6 +1417,72 @@ input[type='time'].text-input {
 }
 
 /* --- Reduced Motion --- */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f2f4f7;
+  --surface: #fff;
+  --surface-elevated: #edf0f5;
+  --surface-input: #f8fafc;
+  --text: #151821;
+  --muted: #515968;
+  --line: #d0d5de;
+  --line-strong: #939ba8;
+  --yellow: #795b00;
+  --danger: #a51e26;
+  --success: #196433;
+}
+
+[data-theme="light"] .inline-banner.is-error { color: var(--danger); }
+[data-theme="light"] .ptr-indicator.is-ready .ptr-badge { background: var(--surface); }
+[data-theme="light"] .map-canvas { background: var(--surface-elevated); }
+[data-theme="light"] .inline-banner.is-success { color: var(--success); }
+[data-theme="light"] .map-canvas .leaflet-tile-pane { filter: none; }
+[data-theme="light"] .vehicle-card.is-selected { border-color: #c99e00; }
+[data-theme="light"] .text-input::placeholder,
+[data-theme="light"] .address-input::placeholder { color: var(--muted); }
+body:has(dialog[open]) { overflow-y: hidden; }
+.rate-note, .location-note {
+  margin: 0;
+  font-size: 0.79rem;
+  text-align: center;
+  color: var(--muted);
+}
+.location-note { grid-column: 1 / -1; grid-row: 2; }
+.locate, dialog a, .icon-button:hover { color: var(--yellow); }
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 1.4rem;
+}
+.app-footer .icon-button { width: 24px; height: 24px; font-size: 1rem; }
+.customer-phone { grid-column: -2 / -1; }
+.fare-readout, .booking-section-wrap, dialog { overflow-wrap: anywhere; }
+dialog, .install-banner {
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 1rem;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.install-banner { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
+.install-banner div { flex: 1 1 180px; }
+dialog { width: min(30rem, 94%); max-height: 90dvh; overflow: auto; overscroll-behavior: contain; }
+dialog::backdrop { background: rgba(0,0,0,.58); }
+dialog h2, dialog h3 { margin: .5rem 0; }
+dialog form, dialog fieldset { display: grid; min-width: 0; gap: .65rem; }
+dialog fieldset { margin: 0; border: 1px solid var(--line); border-radius: var(--radius-md); }
+dialog input { font-size: 16px; accent-color: #f5c400; }
+dialog .field-label { display: grid; grid-template-columns: 1fr 42%; align-items: center; gap: .4rem; }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

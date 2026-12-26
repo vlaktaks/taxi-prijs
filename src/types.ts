@@ -54,6 +54,7 @@ export interface BookingDraft {
   open: boolean;
   firstName: string;
   lastName: string;
+  phone: string;
   passengerCountInput: string;
   paymentMethod: PaymentMethod;
   outboundDate: string; // YYYY-MM-DD

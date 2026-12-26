@@ -14,7 +14,14 @@ export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   tikkie: 'Tikkie',
 };
 
+export function validPhone(input: string) {
+  const phone = input.trim();
+  return !phone || (/^\+?[\d ()-]+$/.test(phone) && /^\d{5,17}$/.test(phone.replace(/\D/g, '')));
+}
+
 export interface CalendarRidePayload {
+  phone?: string;
+  custom?: boolean;
   firstName: string;
   lastName: string;
   passengerCount: number;
@@ -333,6 +340,7 @@ export function buildCalendarEvent(
 
   const lines: string[] = [
     `Klant: ${fullName}`,
+    ...(payload.phone?.trim() ? [`Telefoon: ${sanitizeLine(payload.phone)}`] : []),
     `Aantal personen: ${passengerLabel}`,
     `Betaalt via: ${paymentLabel}`,
     `Type rit: ${tripLabel}`,
@@ -349,9 +357,9 @@ export function buildCalendarEvent(
   lines.push(`Bestemming: ${sanitizeLine(payload.destination.label)}`);
   lines.push(`Afgesproken ritprijs: ${formatEuroCents(payload.agreedCents)}${agreedScopeNote}`);
   if (payload.indicativeCents !== null) {
-    lines.push(`Wettelijke maximum-indicatie (deze rit): ${formatEuroCents(payload.indicativeCents)}`);
+    lines.push(`Indicatie ${payload.custom ? 'eigen tarieven' : 'maximumtarief'} (deze rit): ${formatEuroCents(payload.indicativeCents)}`);
   } else {
-    lines.push('Wettelijke maximum-indicatie: geen gepubliceerd maximumtarief voor deze datum.');
+    lines.push('Geen gepubliceerd maximumtarief voor deze datum.');
   }
   lines.push(`Afstand: ${formatDistanceNl(payload.distanceMeters)}`);
   lines.push(`Verwachte rijtijd: ${formatDurationNl(payload.durationSeconds)}`);

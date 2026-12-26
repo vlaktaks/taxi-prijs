@@ -4,6 +4,7 @@ export interface GeocodingProvider {
   readonly id: string;
   readonly name: string;
   search(query: string, signal?: AbortSignal): Promise<GeoAddress[]>;
+  reverse(lat: number, lon: number, signal?: AbortSignal): Promise<GeoAddress | null>;
 }
 
 export interface PdokSuggestDoc {
@@ -89,6 +90,23 @@ export class PdokGeocodingProvider implements GeocodingProvider {
 
   constructor(baseUrl: string = DEFAULT_PDOK_BASE_URL) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
+  }
+
+  async reverse(lat: number, lon: number, signal?: AbortSignal): Promise<GeoAddress | null> {
+    const params = new URLSearchParams({
+      lat: String(lat), lon: String(lon), type: 'adres', distance: '150', rows: '1',
+      fl: 'id,weergavenaam,type,centroide_ll',
+    });
+    const res = await fetch(`${this.baseUrl}/reverse?${params}`, { signal, cache: 'no-store', credentials: 'omit' });
+    if (!res.ok) throw Error('PDOK');
+    const body: PdokResponse = await res.json();
+    const doc = body?.response?.docs?.[0];
+    if (doc?.type !== 'adres' || typeof doc.id !== 'string' ||
+        typeof doc.weergavenaam !== 'string' || !doc.weergavenaam.trim() ||
+        typeof doc.centroide_ll !== 'string') return null;
+    const point = parseWktPoint(doc.centroide_ll);
+    if (!point || Math.hypot(point.lat - lat, (point.lon - lon) * Math.cos(lat * Math.PI / 180)) * 111_320 > 150) return null;
+    return { id: doc.id, label: doc.weergavenaam.trim(), ...point };
   }
 
   async search(query: string, signal?: AbortSignal): Promise<GeoAddress[]> {

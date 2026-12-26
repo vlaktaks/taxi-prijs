@@ -8,6 +8,7 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://github.com/vlaktaks/taxi-prijs" },
+        { "url": "https://github.com/vlaktaks/taxi-prijs/issues" },
         { "url": "https://calendar.google.com/calendar/render?*" },
         { "url": "https://www.openstreetmap.org/copyright" },
         { "url": "https://www.openstreetmap.org/fixthemap" },

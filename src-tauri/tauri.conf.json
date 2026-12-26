@@ -15,7 +15,7 @@
       {
         "label": "main",
         "title": "Taxi Prijs",
-        "userAgent": "TaxiPrijs/0.1.2 (+https://github.com/vlaktaks/taxi-prijs)",
+        "userAgent": "TaxiPrijs/0.2.0 (+https://github.com/vlaktaks/taxi-prijs)",
         "width": 1180,
         "height": 820,
         "minWidth": 360,

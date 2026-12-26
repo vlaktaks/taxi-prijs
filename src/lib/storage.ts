@@ -19,6 +19,7 @@ export function defaultBookingDraft(now: Date = new Date()): BookingDraft {
     open: false,
     firstName: '',
     lastName: '',
+    phone: '',
     passengerCountInput: '',
     paymentMethod: 'pin',
     outboundDate: today,
@@ -69,7 +70,7 @@ const CREATED_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 export function readCreatedAtMs(value: unknown): number | null {
   if (typeof value !== 'string' || !CREATED_AT_RE.test(value)) return null;
   const ms = Date.parse(value);
-  return Number.isFinite(ms) ? ms : null;
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 19) === value.slice(0, 19) ? ms : null;
 }
 
 export function isDraftRetentionExceeded(
@@ -79,7 +80,7 @@ export function isDraftRetentionExceeded(
   const ms = readCreatedAtMs(createdAt);
   if (ms === null) return true;
   if (ms > now.getTime()) return true;
-  return now.getTime() - ms > DRAFT_MAX_AGE_MS;
+  return now.getTime() - ms >= DRAFT_MAX_AGE_MS;
 }
 
 export function createInitialSession(now: Date = new Date()): AppDraftSession {
@@ -109,6 +110,7 @@ export function hasUnsavedRideData(session: AppDraftSession): boolean {
       session.stops.some((s) => s.query.trim() || s.address) ||
       b.firstName.trim() ||
       b.lastName.trim() ||
+      b.phone.trim() ||
       b.passengerCountInput.trim() ||
       (b.agreedPriceTouched && b.agreedPriceInput.trim()) ||
       b.returnPickup ||
@@ -124,6 +126,7 @@ export function hasSensitiveBookingData(session: AppDraftSession): boolean {
   return Boolean(
     b.firstName.trim() ||
       b.lastName.trim() ||
+      b.phone.trim() ||
       b.passengerCountInput.trim() ||
       (b.agreedPriceTouched && b.agreedPriceInput.trim()),
   );
@@ -169,12 +172,10 @@ export function loadIsolatedDraft(now: Date = new Date()): AppDraftSession {
       return fallback;
     }
 
-    const originMs = readCreatedAtMs(parsed.createdAt);
-    if (originMs === null || originMs > now.getTime() || now.getTime() - originMs > DRAFT_MAX_AGE_MS) {
+    if (typeof parsed.createdAt !== 'string' || isDraftRetentionExceeded(parsed.createdAt, now)) {
       purgeSharedOriginDraft();
       return fallback;
     }
-    const originIso = parsed.createdAt as string;
 
     const rawBooking =
       parsed.booking && typeof parsed.booking === 'object'
@@ -188,6 +189,7 @@ export function loadIsolatedDraft(now: Date = new Date()): AppDraftSession {
         typeof rawBooking.firstName === 'string' ? rawBooking.firstName.slice(0, 100) : '',
       lastName:
         typeof rawBooking.lastName === 'string' ? rawBooking.lastName.slice(0, 100) : '',
+      phone: typeof rawBooking.phone === 'string' ? rawBooking.phone.slice(0, 40) : '',
       passengerCountInput:
         typeof rawBooking.passengerCountInput === 'string'
           ? rawBooking.passengerCountInput.slice(0, 8)
@@ -284,7 +286,7 @@ export function loadIsolatedDraft(now: Date = new Date()): AppDraftSession {
 
     return {
       version: 1,
-      createdAt: originIso ?? fallback.createdAt,
+      createdAt: parsed.createdAt,
       savedAt: typeof parsed.savedAt === 'string' ? parsed.savedAt : fallback.savedAt,
       pickupQuery:
         typeof parsed.pickupQuery === 'string' ? parsed.pickupQuery.slice(0, 200) : '',
@@ -311,8 +313,7 @@ export function loadIsolatedDraft(now: Date = new Date()): AppDraftSession {
 export function saveIsolatedDraft(session: AppDraftSession, now: Date = new Date()): void {
   try {
     const iso = now.toISOString();
-    const createdMs = readCreatedAtMs(session.createdAt);
-    if (createdMs === null || createdMs > now.getTime() || now.getTime() - createdMs > DRAFT_MAX_AGE_MS) {
+    if (isDraftRetentionExceeded(session.createdAt, now)) {
       purgeSharedOriginDraft();
       return;
     }

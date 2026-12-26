@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.2.0
+
+### Added
+
+- Optional light theme, local car and van rates, official fare comparisons,
+  an About dialog and browser-specific installation guidance.
+- One-shot pickup lookup via PDOK with explicit confirmation. Availability
+  depends on browser and platform permissions, including WebKitGTK on Linux.
+- Optional customer phone number in outbound and return Google Calendar and ICS events.
+
+### Changed
+
+- Grouped ride actions below the fare, before the map. Updated fare wording
+  and web and desktop previews.
+
+### Fixed
+
+- Allow vehicle cards to grow with wrapped rates and keep dialogs out of pull-to-refresh gestures.
+
+### Privacy and security
+
+- Keep web booking data in memory and desktop phones in the existing seven-day
+  draft. Store non-sensitive preferences separately. Allow only the additional
+  exact GitHub Issues URL in the desktop opener.
+
 ## [0.1.2] — 2026-12-25
 
 ### Fixed

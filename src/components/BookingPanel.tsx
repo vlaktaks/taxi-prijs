@@ -38,8 +38,12 @@ import {
   updateStopAt,
 } from '../lib/waypoints';
 import AddressInput from './AddressInput';
+import { validPhone } from '../lib/calendar';
+import { customSchedule, type Rates } from '../lib/preferences';
+import Maximum from './Maximum';
 
 interface BookingPanelProps {
+  rates: Rates | null;
   pickup: GeoAddress | null;
   pickupQuery: string;
   destination: GeoAddress | null;
@@ -63,6 +67,7 @@ interface BookingPanelProps {
 }
 
 export default function BookingPanel({
+  rates,
   pickup,
   pickupQuery,
   destination,
@@ -94,7 +99,8 @@ export default function BookingPanel({
           null)
       : null;
 
-  const returnSchedule = selectTariffSchedule(booking.returnDate);
+  const returnOfficial = selectTariffSchedule(booking.returnDate);
+  const returnSchedule = rates ? customSchedule(rates) : returnOfficial;
   const returnPassengerIssue =
     parsePassengerCount(booking.passengerCountInput) === null
       ? null
@@ -172,6 +178,10 @@ export default function BookingPanel({
       setFormError(passengerVehicleIssue(category, parsedPassengerCount ?? 0) ?? 'Voertuig en aantal personen passen niet bij elkaar.');
       return null;
     }
+    if (!validPhone(booking.phone)) {
+      setFormError('Vul een geldig telefoonnummer in of laat het veld leeg.');
+      return null;
+    }
     if (!booking.firstName.trim() || !booking.lastName.trim()) {
       setFormError('Vul zowel de voornaam als de achternaam van de klant in.');
       return null;
@@ -201,6 +211,8 @@ export default function BookingPanel({
       const outboundPrepared = finalizeCalendarEvent({
         firstName: booking.firstName,
         lastName: booking.lastName,
+        phone: booking.phone,
+        custom: Boolean(rates),
         passengerCount: parsedPassengerCount,
         paymentMethod: booking.paymentMethod,
         pickup,
@@ -248,6 +260,8 @@ export default function BookingPanel({
       const returnPrepared = finalizeCalendarEvent({
         firstName: booking.firstName,
         lastName: booking.lastName,
+        phone: booking.phone,
+        custom: Boolean(rates),
         passengerCount: parsedPassengerCount,
         paymentMethod: booking.paymentMethod,
         pickup: booking.returnPickup,
@@ -341,7 +355,9 @@ export default function BookingPanel({
     });
   };
 
-  const needsOutboundRecalc = outboundStale || !validOutboundRoute || !validOutboundFare;
+  const needsOutboundRecalc = outboundStale || !validOutboundRoute;
+  const missingSchedule = !rates && (!selectTariffSchedule(booking.outboundDate) ||
+    (booking.tripType === 'return' && !returnOfficial));
 
   return (
     <section className="booking-panel" aria-label="Afspraak voorbereiden">
@@ -370,7 +386,7 @@ export default function BookingPanel({
           <span>
             {outboundStale
               ? 'De adressen of tussenstops van de heenrit zijn aangepast. Herbereken de route om de actuele afstand en indicatie bij te werken (klantgegevens blijven behouden).'
-              : 'Dit opgeslagen concept bevat nog geen actieve routeberekening in deze sessie. Bereken de heenrit om afstand en wettelijke indicatie te laden.'}
+              : 'Dit opgeslagen concept bevat nog geen actieve routeberekening in deze sessie. Bereken de heenrit om afstand en prijsindicatie te laden.'}
           </span>
           <button
             type="button"
@@ -414,6 +430,12 @@ export default function BookingPanel({
               placeholder="Bijv. de Vries"
               autoComplete="off"
             />
+          </div>
+          <div className="form-field customer-phone">
+            <label className="field-label" htmlFor="customer-phone">Telefoonnummer klant (optioneel)</label>
+            <input id="customer-phone" className="text-input" type="tel" inputMode="tel"
+              autoComplete="off" maxLength={40} placeholder="Bijv. +31 6 12345678"
+              value={booking.phone} onChange={e => onUpdateBooking({ phone: e.target.value })}/>
           </div>
         </div>
       </div>
@@ -479,29 +501,31 @@ export default function BookingPanel({
         <div className="price-comparison-box">
           <div className="price-ref-col">
             <span className="price-ref-label">
-              Wettelijke maximum-indicatie{' '}
+              {rates ? 'Indicatie eigen tarieven' : 'Indicatie maximumtarief'}{' '}
               {booking.tripType === 'return' ? '(heen + terug)' : '(heenrit)'}
             </span>
             <strong className="price-ref-value">
               {combinedIndicativeCents !== null
                 ? formatEuroCents(combinedIndicativeCents)
-                : validOutboundRoute && !selectTariffSchedule(booking.outboundDate)
+                : missingSchedule
                   ? 'Geen gepubliceerd maximumtarief voor deze datum.'
                   : 'Herberekening vereist'}
             </strong>
             <span className="price-ref-meta">
-              {validOutboundRoute && validOutboundFare
-                ? `Heen: ${formatDistanceNl(validOutboundRoute.distanceMeters)} · ${formatDurationNl(validOutboundRoute.durationSeconds)} (${formatEuroCents(validOutboundFare.totalCents)})`
+              {validOutboundRoute
+                ? `Heen: ${formatDistanceNl(validOutboundRoute.distanceMeters)} · ${formatDurationNl(validOutboundRoute.durationSeconds)}` +
+                  (validOutboundFare ? ` (${formatEuroCents(validOutboundFare.totalCents)})` : '')
                 : 'Heenroute nog niet actueel berekend'}
               {booking.tripType === 'return'
-                ? returnSelectedOption && returnFare
-                  ? ` · Terug: ${formatDistanceNl(returnSelectedOption.distanceMeters)} · ${formatDurationNl(returnSelectedOption.durationSeconds)} (${formatEuroCents(returnFare.totalCents)})`
+                ? returnSelectedOption
+                  ? ` · Terug: ${formatDistanceNl(returnSelectedOption.distanceMeters)} · ${formatDurationNl(returnSelectedOption.durationSeconds)}` +
+                    (returnFare ? ` (${formatEuroCents(returnFare.totalCents)})` : '')
                   : ' · Terugroute moet nog (opnieuw) worden berekend'
                 : ''}
             </span>
             {indicationChangedSinceTouch && (
               <span className="indication-changed-note" role="status">
-                Let op: de wettelijke indicatie is gewijzigd. Je ingevoerde afgesproken
+                Let op: de prijsindicatie is gewijzigd. Je ingevoerde afgesproken
                 bedrag is niet automatisch overschreven.
               </span>
             )}
@@ -833,10 +857,11 @@ export default function BookingPanel({
                     Rijtijd: <strong>{formatDurationNl(returnSelectedOption.durationSeconds)}</strong>
                   </span>
                   <span>
-                    Maximum-indicatie retour:{' '}
+                    {rates ? 'Indicatie eigen tarieven retour' : 'Indicatie maximumtarief retour'}:{' '}
                     <strong>{formatEuroCents(returnFare.totalCents)}</strong>
                   </span>
                 </div>
+                <Maximum fare={returnFare} official={returnOfficial}/>
               </div>
             )}
           </div>
@@ -908,9 +933,9 @@ export default function BookingPanel({
         )}
 
         <p className="agenda-disclaimer">
-          Bij het openen van Google Agenda worden de ingevulde afspraakgegevens aan Google
-          doorgegeven. De afspraak wordt pas opgeslagen nadat je deze in Google Agenda
-          bevestigt. Gebruik ICS-export als je de gegevens lokaal wilt houden.
+          Bij het openen van Google Agenda worden de afspraakgegevens, inclusief een ingevuld
+          telefoonnummer, direct aan Google doorgegeven, ook als je de afspraak niet opslaat.
+          Gebruik ICS-export als je de gegevens lokaal wilt houden.
         </p>
 
         {formError && (
